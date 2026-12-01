@@ -1,0 +1,699 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1e1f22">
+<title>Orbit — P2P Chat</title>
+<style>
+:root{
+  color-scheme:dark;
+  --bg:#1e1f22;--rail:#18191c;--panel:#232428;--panel-2:#2b2d31;--panel-3:#313338;
+  --line:#383a40;--text:#f2f3f5;--muted:#a1a5ad;--faint:#737780;
+  --accent:#8b7bff;--accent-strong:#7665f4;--accent-soft:rgba(139,123,255,.15);
+  --green:#3ba879;--red:#ed6a75;--bubble:#2b2d31;--shadow:0 18px 60px rgba(0,0,0,.42);
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--text);font:14px/1.45 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden}
+button,input,textarea{font:inherit}
+button{color:inherit;border:0;cursor:pointer}
+button:disabled{opacity:.45;cursor:not-allowed}
+input,textarea{color:var(--text);background:#1e1f22;border:1px solid var(--line);border-radius:8px;outline:none;padding:10px 12px;width:100%}
+input:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 2px rgba(139,123,255,.16)}
+textarea{resize:vertical;min-height:92px;font:12px/1.45 ui-monospace,SFMono-Regular,Consolas,monospace}
+#app{height:100dvh;min-height:480px;display:grid;grid-template-columns:68px 278px minmax(0,1fr) 232px;background:var(--panel)}
+.rail{background:var(--rail);border-right:1px solid #111214;display:flex;align-items:center;flex-direction:column;padding:14px 0;gap:10px;z-index:5}
+.brand{height:42px;width:42px;border-radius:14px;background:linear-gradient(145deg,#a696ff,#6655e9);display:grid;place-items:center;font-size:15px;font-weight:900;letter-spacing:-1px;color:#fff;box-shadow:0 8px 24px rgba(118,101,244,.28);margin-bottom:12px}
+.rail-btn{width:42px;height:42px;border-radius:14px;background:var(--panel-2);color:var(--muted);font-size:18px;transition:.16s;position:relative}
+.rail-btn:hover,.rail-btn.active{background:var(--accent);color:#fff;border-radius:12px}
+.rail-btn.active:before{content:"";position:absolute;left:-13px;top:9px;height:24px;width:4px;border-radius:0 5px 5px 0;background:#fff}
+.rail-spacer{flex:1}
+.user-orb{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(145deg,#e49b68,#a95c9d);font-weight:750;color:#fff;font-size:12px}
+.sidebar{background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;min-width:0;min-height:0}
+.sb-head{height:72px;padding:16px 16px 12px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line)}
+.eyebrow{font-size:10px;letter-spacing:1.1px;color:var(--faint);font-weight:800}
+.sb-head h2{font-size:17px;letter-spacing:-.35px;margin:3px 0 0}
+.icon-btn{height:32px;min-width:32px;border-radius:9px;background:var(--panel-3);color:var(--muted);font-size:16px;display:grid;place-items:center}
+.icon-btn:hover{color:#fff;background:#41434a}
+.quick-actions{display:flex;gap:7px;padding:13px 12px 9px}
+.quick-actions button{flex:1;text-align:left;border-radius:8px;background:var(--panel-2);color:var(--muted);padding:9px 10px;font-size:12px;font-weight:650}
+.quick-actions button:hover{background:var(--accent-soft);color:#d8d2ff}
+.search-wrap{padding:3px 12px 12px}
+.search-wrap input{height:34px;background:#1e1f22;border:1px solid transparent;font-size:12px;padding:7px 10px}
+.search-wrap input:focus{border-color:var(--accent)}
+.section-label{padding:8px 15px 5px;color:var(--faint);font-size:10px;font-weight:800;letter-spacing:.9px;display:flex;align-items:center;justify-content:space-between}
+#conversationList{overflow-y:auto;flex:1;padding:0 8px 12px}
+.conv-item{width:100%;display:flex;align-items:center;gap:10px;padding:9px 9px;border-radius:8px;background:transparent;text-align:left;color:var(--muted);margin:2px 0;min-width:0}
+.conv-item:hover{background:var(--panel-2);color:var(--text)}
+.conv-item.active{background:#3b3d45;color:#fff}
+.conv-avatar{height:36px;width:36px;flex:0 0 36px;border-radius:13px;background:#39364e;color:#c9c1ff;display:grid;place-items:center;font-weight:800;font-size:13px;position:relative}
+.conv-avatar.group{background:#343d45;color:#a9d9ed;border-radius:13px}
+.conv-avatar .online-dot{position:absolute;width:10px;height:10px;border-radius:50%;border:2px solid var(--panel);background:var(--green);right:-2px;bottom:-1px}
+.conv-copy{min-width:0;flex:1}
+.conv-title-row{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.conv-title{font-size:13px;font-weight:700;color:inherit;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.conv-time{font-size:10px;color:var(--faint);white-space:nowrap}
+.conv-preview{font-size:11px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.conv-item.active .conv-preview{color:#b8bac2}
+.empty-list{padding:22px 13px;color:var(--faint);font-size:12px;line-height:1.6;text-align:center}
+.sb-footer{border-top:1px solid var(--line);padding:11px 13px;display:flex;align-items:center;gap:9px;background:#202125}
+.sb-footer .user-orb{width:33px;height:33px;flex:0 0 33px}
+.user-meta{min-width:0;flex:1}
+.user-meta strong{display:block;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.user-meta small{display:block;font-size:10px;color:var(--green);margin-top:1px}
+.footer-actions{display:flex;gap:4px}
+.workspace{display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--panel);position:relative}
+.topbar{height:68px;flex:0 0 68px;border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 18px;gap:12px;background:var(--panel);z-index:2}
+.mobile-nav{display:none}
+.chat-avatar{width:36px;height:36px;border-radius:12px;background:#39364e;color:#c9c1ff;display:grid;place-items:center;font-weight:850;flex:0 0 36px}
+.chat-avatar.group{background:#343d45;color:#a9d9ed}
+.chat-heading{min-width:0;flex:1}
+.chat-heading .eyebrow{font-size:9px}
+.chat-heading h1{font-size:16px;letter-spacing:-.35px;margin:2px 0 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top-actions{display:flex;align-items:center;gap:8px}
+.conn-pill{font-size:10px;color:var(--muted);display:flex;align-items:center;gap:6px;margin-right:3px;white-space:nowrap}
+.conn-pill:before{content:"";height:7px;width:7px;border-radius:50%;background:#6f737b}
+.conn-pill.online:before{background:var(--green);box-shadow:0 0 0 3px rgba(59,168,121,.12)}
+.primary-btn,.secondary-btn,.danger-btn{border-radius:8px;padding:8px 12px;font-size:12px;font-weight:750;transition:.15s}
+.primary-btn{background:var(--accent);color:#fff}
+.primary-btn:hover{background:var(--accent-strong)}
+.secondary-btn{background:var(--panel-3);color:#d4d5d9}
+.secondary-btn:hover{background:#41434a}
+.update-btn.update-ready{border:1px solid var(--accent);color:#d8d2ff;background:var(--accent-soft)}
+.danger-btn{background:rgba(237,106,117,.13);color:#ff9ba3}
+.danger-btn:hover{background:rgba(237,106,117,.22)}
+#chatView{display:none;flex:1;min-height:0;flex-direction:column}
+#log{flex:1;overflow-y:auto;padding:22px clamp(16px,4vw,48px) 12px;display:flex;flex-direction:column;gap:3px;scroll-behavior:smooth}
+.date-divider{display:flex;align-items:center;gap:12px;color:var(--faint);font-size:10px;font-weight:750;letter-spacing:.4px;margin:13px 0 17px}
+.date-divider:before,.date-divider:after{content:"";height:1px;background:var(--line);flex:1}
+.message{display:flex;gap:11px;padding:5px 8px;border-radius:8px;max-width:100%;}
+.message:hover{background:rgba(255,255,255,.018)}
+.msg-avatar{height:34px;width:34px;border-radius:50%;flex:0 0 34px;display:grid;place-items:center;background:#3e4050;color:#d7d0ff;font-weight:800;font-size:11px;margin-top:1px}
+.message-body{min-width:0;flex:1}
+.message-meta{display:flex;align-items:baseline;gap:8px;margin:0 0 3px}
+.message-meta strong{font-size:12px;color:#e7e7eb}
+.message-meta time{font-size:10px;color:var(--faint)}
+.message-text{font-size:13px;color:#d5d6db;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}
+.system-message{align-self:center;max-width:90%;padding:5px 10px;color:var(--faint);font-size:11px;text-align:center;margin:5px 0}
+.composer-wrap{padding:8px clamp(14px,4vw,42px) 15px;background:linear-gradient(180deg,rgba(35,36,40,0),var(--panel) 20%)}
+.composer{display:flex;align-items:flex-end;gap:10px;background:var(--panel-3);border:1px solid #41434b;border-radius:12px;padding:9px 10px 9px 14px;box-shadow:0 3px 14px rgba(0,0,0,.12)}
+.composer:focus-within{border-color:#7064d6}
+#messageInput{border:0;background:transparent;box-shadow:none;resize:none;padding:5px 0;min-height:27px;max-height:140px;line-height:1.45;font:13px/1.45 inherit}
+#messageInput::placeholder{color:#777b84}
+#sendBtn{height:34px;width:36px;flex:0 0 36px;border-radius:9px;background:var(--accent);color:#fff;font-size:17px;display:grid;place-items:center}
+#sendBtn:hover{background:var(--accent-strong)}
+.composer-foot{display:flex;align-items:center;justify-content:space-between;color:var(--faint);font-size:10px;padding:7px 3px 0}
+#saveState{display:flex;align-items:center;gap:5px}
+#saveState:before{content:"";height:6px;width:6px;border-radius:50%;background:var(--green)}
+.welcome{flex:1;display:flex;align-items:center;justify-content:center;padding:30px;text-align:center}
+.welcome-card{max-width:420px}
+.welcome-mark{margin:0 auto 20px;width:62px;height:62px;border-radius:21px;background:var(--accent-soft);color:#c1b8ff;display:grid;place-items:center;font-size:27px}
+.welcome h2{font-size:22px;letter-spacing:-.7px;margin:0 0 7px}
+.welcome p{font-size:13px;line-height:1.7;color:var(--muted);margin:0 auto 20px;max-width:360px}
+.welcome-actions{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+.members{background:var(--panel);border-left:1px solid var(--line);padding:0 12px;display:flex;flex-direction:column;min-height:0}
+.members-head{height:68px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);margin:0 -12px;padding:0 16px}
+.members-head strong{font-size:11px;letter-spacing:.8px;color:var(--muted)}
+.members-head span{font-size:10px;color:var(--faint)}
+#membersList{overflow-y:auto;padding:13px 0}
+.member-section{font-size:10px;font-weight:800;color:var(--faint);letter-spacing:.8px;padding:4px 5px 8px}
+.member{display:flex;align-items:center;gap:9px;padding:7px 5px;border-radius:7px}
+.member-avatar{height:29px;width:29px;border-radius:50%;display:grid;place-items:center;background:#3c4050;color:#d7d0ff;font-size:10px;font-weight:800;position:relative;flex:0 0 29px}
+.member-avatar.online:after{content:"";position:absolute;width:8px;height:8px;border-radius:50%;background:var(--green);right:-1px;bottom:-1px;border:2px solid var(--panel)}
+.member-name{font-size:11px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.member-state{font-size:9px;color:var(--faint);margin-top:1px}
+.side-note{margin-top:auto;border-top:1px solid var(--line);padding:13px 2px 15px;color:var(--faint);font-size:10px;line-height:1.65}
+.side-note strong{color:var(--muted);display:block;margin-bottom:3px}
+.modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.66);display:none;align-items:center;justify-content:center;padding:18px;z-index:20;backdrop-filter:blur(5px)}
+.modal-backdrop.show{display:flex}
+.modal{width:min(530px,100%);max-height:min(90dvh,760px);overflow:auto;background:#292a30;border:1px solid #42444d;border-radius:16px;box-shadow:var(--shadow);padding:20px}
+.modal-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:15px}
+.modal-head h2{font-size:18px;margin:0 0 4px;letter-spacing:-.4px}
+.modal-head p,.muted-copy{font-size:12px;color:var(--muted);line-height:1.6;margin:0}
+.close-btn{height:30px;width:30px;border-radius:8px;background:#393b42;color:var(--muted);font-size:17px}
+.field{margin:13px 0}
+.field label{font-size:11px;font-weight:750;color:#c7c8ce;display:block;margin:0 0 7px}
+.field input{font-size:13px}
+.field textarea{margin-top:7px}
+.modal-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:14px}
+.modal-actions .primary-btn,.modal-actions .secondary-btn{padding:9px 13px}
+.type-toggle{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:14px 0}
+.type-option{padding:12px;border:1px solid var(--line);background:#222328;border-radius:10px;text-align:left}
+.type-option.active{border-color:var(--accent);background:var(--accent-soft)}
+.type-option strong{display:block;font-size:12px;margin-bottom:2px}
+.type-option small{color:var(--muted);font-size:10px}
+.hr{height:1px;background:var(--line);margin:17px 0}
+.code-box{font:11px/1.45 ui-monospace,SFMono-Regular,Consolas,monospace;word-break:break-all;background:#1d1e22;border:1px solid var(--line);border-radius:9px;padding:10px;color:#c4c6ce;max-height:120px;overflow:auto}
+.modal-status{font-size:11px;color:var(--muted);min-height:16px;margin-top:7px}
+.small-warning{font-size:10px;color:#c39d68;line-height:1.55;margin-top:10px}
+.hidden{display:none!important}
+.toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,14px);background:#393b43;border:1px solid #555762;color:#f2f3f5;padding:9px 14px;border-radius:9px;font-size:11px;opacity:0;pointer-events:none;transition:.2s;z-index:40;box-shadow:var(--shadow)}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+#turnDetails{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:14px}
+#turnDetails summary{font-size:11px;color:var(--muted);cursor:pointer;font-weight:700}
+#turnDetails p{font-size:10px;color:var(--faint);line-height:1.5}
+@media(max-width:1100px){#app{grid-template-columns:62px 245px minmax(0,1fr)}.members{display:none}}
+@media(max-width:720px){#app{grid-template-columns:minmax(0,1fr)}.rail{display:none}.sidebar{display:none;position:fixed;z-index:15;left:0;top:0;bottom:0;width:min(310px,88vw);box-shadow:var(--shadow)}.sidebar.mobile-open{display:flex}.workspace{grid-column:1}.mobile-nav{display:grid}.topbar{padding:0 12px;gap:9px}.top-actions{gap:5px}.conn-pill{display:none}.top-actions .secondary-btn{display:none}.top-actions #checkUpdateBtn{display:inline-flex;padding:7px 8px;font-size:10px}.composer-wrap{padding-left:12px;padding-right:12px}#log{padding:15px 9px 10px}.welcome{padding:22px}.sb-head{height:68px}}
+</style>
+</head>
+<body>
+<div id="app">
+  <aside class="rail" aria-label="Main navigation">
+    <div class="brand" title="Orbit">O</div>
+    <button class="rail-btn active" title="Messages" aria-label="Messages">✉</button>
+    <button class="rail-btn" id="railNew" title="New conversation" aria-label="New conversation">＋</button>
+    <div class="rail-spacer"></div>
+    <button class="rail-btn" id="backupBtn" title="Export backup" aria-label="Export backup">⇩</button>
+    <div class="user-orb" id="railUser">G</div>
+  </aside>
+
+  <aside class="sidebar" id="sidebar" aria-label="Conversations">
+    <div class="sb-head">
+      <div><div class="eyebrow">YOUR SPACE</div><h2>Messages</h2></div>
+      <button class="icon-btn" id="newBtn" title="New conversation" aria-label="New conversation">＋</button>
+    </div>
+    <div class="quick-actions">
+      <button id="newDmBtn">＋ Direct message</button>
+      <button id="newGroupBtn">＋ Group</button>
+    </div>
+    <div class="search-wrap"><input id="search" type="search" placeholder="Search conversations" autocomplete="off"></div>
+    <div class="section-label"><span>DIRECT MESSAGES & GROUPS</span><span id="convCount">0</span></div>
+    <div id="conversationList"><div class="empty-list">Your conversations will appear here.<br>Start a DM or make a group.</div></div>
+    <div class="sb-footer">
+      <div class="user-orb" id="sideUser">G</div>
+      <div class="user-meta"><strong id="sideName">Guest</strong><small>● Saved on this device</small></div>
+      <div class="footer-actions">
+        <button class="icon-btn" id="renameBtn" title="Change your name">✎</button>
+        <button class="icon-btn" id="settingsBtn" title="Connection settings">⚙</button>
+      </div>
+    </div>
+  </aside>
+
+  <main class="workspace">
+    <header class="topbar">
+      <button class="icon-btn mobile-nav" id="mobileNav" aria-label="Open conversations">☰</button>
+      <div class="chat-avatar" id="headerAvatar">✉</div>
+      <div class="chat-heading"><div class="eyebrow" id="headerEyebrow">PRIVATE MESSAGES</div><h1 id="chatTitle">Welcome to Orbit</h1></div>
+      <div class="top-actions">
+        <span class="conn-pill" id="connectionPill">Not connected</span>
+        <button class="secondary-btn update-btn" id="checkUpdateBtn" title="Check for app updates">↻ Updates</button>
+        <button class="secondary-btn" id="joinBtn">Join</button>
+        <button class="primary-btn" id="inviteBtn" disabled>＋ Invite</button>
+      </div>
+    </header>
+
+    <section class="welcome" id="welcome">
+      <div class="welcome-card">
+        <div class="welcome-mark">✦</div>
+        <h2>Your conversations, all in one place.</h2>
+        <p>Start a private DM, make a group chat, or join with an invite code. Messages are saved on this device as you send them.</p>
+        <div class="welcome-actions"><button class="primary-btn" id="welcomeDm">New direct message</button><button class="secondary-btn" id="welcomeGroup">Create a group</button><button class="secondary-btn" id="welcomeJoin">Join a chat</button></div>
+      </div>
+    </section>
+
+    <section id="chatView">
+      <div id="log" aria-live="polite"></div>
+      <div class="composer-wrap">
+        <form class="composer" id="messageForm">
+          <textarea id="messageInput" rows="1" maxlength="4000" placeholder="Message this conversation…" aria-label="Message"></textarea>
+          <button id="sendBtn" type="submit" title="Send message" aria-label="Send message">➤</button>
+        </form>
+        <div class="composer-foot"><span>Enter to send · Shift + Enter for a new line</span><span id="saveState">Saved locally</span></div>
+      </div>
+    </section>
+  </main>
+
+  <aside class="members" id="membersPanel">
+    <div class="members-head"><strong>MEMBERS</strong><span id="memberCount">0</span></div>
+    <div id="membersList"><div class="empty-list">Choose a conversation to see its members.</div></div>
+    <div class="side-note"><strong>Private by connection</strong>Messages travel over this chat's WebRTC data connections. Your local history stays in this browser profile.</div>
+  </aside>
+</div>
+
+<!-- Create conversation -->
+<div class="modal-backdrop" id="createModal" role="dialog" aria-modal="true" aria-labelledby="createTitle">
+  <div class="modal">
+    <div class="modal-head"><div><h2 id="createTitle">Start a conversation</h2><p>Choose a private one-to-one chat or a group conversation.</p></div><button class="close-btn" data-close="createModal" aria-label="Close">×</button></div>
+    <div class="type-toggle">
+      <button class="type-option active" data-type="dm"><strong>✉ Direct message</strong><small>A private chat with one person</small></button>
+      <button class="type-option" data-type="group"><strong>♧ Group chat</strong><small>A shared conversation for several people</small></button>
+    </div>
+    <div class="field"><label id="createNameLabel" for="createName">What should this DM be called?</label><input id="createName" maxlength="48" placeholder="Their name (e.g. Alex)"></div>
+    <div class="modal-actions"><button class="primary-btn" id="createConfirm">Create conversation</button><button class="secondary-btn" data-close="createModal">Cancel</button></div>
+  </div>
+</div>
+
+<!-- Invite a person into the current conversation -->
+<div class="modal-backdrop" id="inviteModal" role="dialog" aria-modal="true" aria-labelledby="inviteTitle">
+  <div class="modal">
+    <div class="modal-head"><div><h2 id="inviteTitle">Invite people</h2><p>Share an invite with someone. Each conversation has its own separate connection.</p></div><button class="close-btn" data-close="inviteModal" aria-label="Close">×</button></div>
+    <div class="field"><label>1. Generate a private invite</label><div class="modal-actions" style="margin-top:0"><button class="primary-btn" id="makeInviteBtn">Generate invite code</button><button class="secondary-btn" id="copyInviteBtn" disabled>Copy invite</button><button class="secondary-btn" id="shortCodeBtn">Create short code</button></div><div id="inviteOut" class="code-box" style="margin-top:9px">Your invite code will appear here.</div><div class="modal-status" id="inviteStatus"></div></div>
+    <div class="hr"></div>
+    <div class="field"><label for="answerInput">2. Paste their reply code here</label><textarea id="answerInput" placeholder="Paste the reply code they send back"></textarea><div class="modal-actions"><button class="primary-btn" id="connectAnswerBtn">Connect</button></div><div class="modal-status" id="connectStatus"></div></div>
+    <details id="turnDetails"><summary>TURN relay settings (optional)</summary><p>Use a TURN server if direct connections fail on a restrictive network. Both people should use compatible settings.</p><div class="field"><label for="turnUrl">TURN server URLs</label><input id="turnUrl" placeholder="turn:host:3478, turns:host:443"></div><div class="field"><label for="turnUser">Username</label><input id="turnUser" placeholder="Username"></div><div class="field"><label for="turnPass">Credential</label><input id="turnPass" type="password" placeholder="Credential"></div><button class="secondary-btn" id="saveTurnBtn">Save connection settings</button></details>
+    <div class="small-warning">Invite codes contain connection details. Share them only with the person or group you intend to connect.</div>
+  </div>
+</div>
+
+<!-- Join an invite -->
+<div class="modal-backdrop" id="joinModal" role="dialog" aria-modal="true" aria-labelledby="joinTitle">
+  <div class="modal">
+    <div class="modal-head"><div><h2 id="joinTitle">Join a conversation</h2><p>Paste the invite you received. Your reply completes the peer-to-peer connection.</p></div><button class="close-btn" data-close="joinModal" aria-label="Close">×</button></div>
+    <div class="field"><label for="joinInviteInput">1. Invite code</label><textarea id="joinInviteInput" placeholder="Paste the invite code here"></textarea><div class="modal-actions"><button class="primary-btn" id="makeReplyBtn">Create reply code</button></div></div>
+    <div class="field"><label>2. Send this reply back to the inviter</label><div class="code-box" id="replyOut">Your reply code will appear here.</div><div class="modal-actions"><button class="secondary-btn" id="copyReplyBtn" disabled>Copy reply</button></div><div class="modal-status" id="joinStatus"></div></div>
+    <div class="hr"></div>
+    <div class="field"><label for="shortJoinInput">Or join with a 6-character short code</label><div class="modal-actions" style="margin-top:0"><input id="shortJoinInput" maxlength="6" placeholder="e.g. K7M2QX" style="text-transform:uppercase;max-width:190px"><button class="secondary-btn" id="joinShortBtn">Join short code</button></div><p class="muted-copy" style="margin-top:7px">Short codes use the public ntfy.sh relay for signaling. The chat messages still use the WebRTC connection.</p></div>
+  </div>
+</div>
+
+<!-- Profile/settings -->
+<div class="modal-backdrop" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+  <div class="modal">
+    <div class="modal-head"><div><h2 id="settingsTitle">Your profile & data</h2><p>Change how you appear and manage this browser's saved history.</p></div><button class="close-btn" data-close="settingsModal" aria-label="Close">×</button></div>
+    <div class="field"><label for="profileName">Display name</label><input id="profileName" maxlength="20" placeholder="Your name"></div>
+    <div class="modal-actions"><button class="primary-btn" id="saveProfileBtn">Save name</button><button class="secondary-btn" id="settingsExportBtn">Export backup</button><button class="secondary-btn" id="settingsImportBtn">Import backup</button><input id="backupFile" type="file" accept="application/json,.json" class="hidden"></div>
+    <div class="hr"></div>
+    <div class="field">
+      <label>App updates</label>
+      <p class="muted-copy" id="settingsVersion">Orbit version 2.0.0 · update checks are automatic when online.</p>
+      <div class="modal-actions"><button class="secondary-btn" id="settingsCheckUpdateBtn">Check for updates</button></div>
+    </div>
+    <div class="hr"></div>
+    <p class="muted-copy">History is automatically saved in this browser using local storage and IndexedDB. Export a backup before clearing site data or moving to another browser. Local history is not encrypted by this app and does not automatically sync across devices.</p>
+    <div class="modal-actions"><button class="danger-btn" id="clearHistoryBtn">Clear local chat history</button></div>
+  </div>
+</div>
+
+<!-- Update prompt -->
+<div class="modal-backdrop" id="updateModal" role="dialog" aria-modal="true" aria-labelledby="updateTitle">
+  <div class="modal">
+    <div class="modal-head"><div><h2 id="updateTitle">App updates</h2><p>Orbit checks the GitHub release manifest and lets you choose when to download an update.</p></div><button class="close-btn" data-close="updateModal" aria-label="Close">×</button></div>
+    <div class="field"><label>Installed version</label><div class="code-box" id="installedVersion">2.0.0</div></div>
+    <div class="field"><label>Update status</label><div class="modal-status" id="updateStatus" aria-live="polite">Not checked yet.</div></div>
+    <div class="field hidden" id="updateNotesWrap"><label>What's new</label><p class="muted-copy" id="updateNotes"></p></div>
+    <div class="small-warning">The browser cannot overwrite an HTML file already on your device. Download the update, then replace your previous Orbit HTML file with the downloaded file. Your chat data is stored separately in browser storage; export a backup before replacing files for extra safety.</div>
+    <div class="modal-actions"><button class="primary-btn" id="downloadUpdateBtn" disabled>Download update</button><button class="secondary-btn" id="checkAgainBtn">Check again</button><button class="secondary-btn" data-close="updateModal">Later</button></div>
+  </div>
+</div>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+(function(){
+'use strict';
+const $ = id => document.getElementById(id);
+const STORAGE_KEY = 'orbit-p2p-state-v3';
+const TURN_KEY = 'p2p-turn';
+const NAME_KEY = 'p2p-name';
+const ID_KEY = 'orbit-p2p-user-id';
+const NTFY = 'https://ntfy.sh/';
+const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+// Auto-updates are read from this public GitHub repository. Bump version.json with each release.
+const APP_VERSION = '2.0.0';
+const UPDATE_OWNER = 'adagor320';
+const UPDATE_REPO = 'p2p-messenger';
+const UPDATE_BRANCH = 'main';
+const UPDATE_CHECK_KEY = 'orbit-last-update-check';
+let availableUpdate = null;
+let dbPromise = null;
+let activeId = null;
+let selectedType = 'dm';
+let peersByConversation = new Map();
+let pendingOffers = new Map();
+let activeInviteId = null;
+let shortEventSource = null;
+let seenRoutes = new Set();
+let toastTimer = null;
+let saveTimer = null;
+let hasLocalEdits = false;
+let hadLocalSnapshot = false;
+
+function makeId(){
+  if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  return 'xxxxxxxxxxxx4xxxyxxxxxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return (c==='x'?r:(r&3|8)).toString(16)});
+}
+function initials(name){return (String(name||'?').trim().split(/\s+/).slice(0,2).map(x=>x[0]||'').join('')||'?').toUpperCase();}
+function escName(v,max){return String(v||'').trim().slice(0,max||48);}
+function showToast(message){const t=$('toast');t.textContent=message;t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),2200);}
+function showModal(id){$(id).classList.add('show');const first=$(id).querySelector('input,textarea,button');if(first)setTimeout(()=>first.focus(),30);}
+function closeModal(id){$(id).classList.remove('show');}
+function setStatus(text){$('connectionPill').textContent=text;}
+function getName(){return escName(state.name,20)||'Guest';}
+function emptyState(){let savedId='',savedName='Guest';try{savedId=localStorage.getItem(ID_KEY)||'';savedName=localStorage.getItem(NAME_KEY)||'Guest';}catch(e){}return {version:3,userId:savedId||makeId(),name:savedName,conversations:[],updatedAt:Date.now()};}
+let state = emptyState();
+try{localStorage.setItem(ID_KEY,state.userId);}catch(e){}
+
+function normalizeConversation(c){
+  if(!c||typeof c!=='object')return null;
+  const id=String(c.id||makeId());
+  const type=c.type==='group'?'group':'dm';
+  const members=(c.members&&typeof c.members==='object')?c.members:{};
+  const safeMembers={};
+  Object.keys(members).slice(0,100).forEach(k=>{const m=members[k]||{};safeMembers[String(k)]={id:String(k),name:escName(m.name,32)||'Guest',online:false,joinedAt:Number(m.joinedAt)||Date.now()};});
+  if(!safeMembers[state.userId])safeMembers[state.userId]={id:state.userId,name:getName(),online:true,joinedAt:Number(c.createdAt)||Date.now()};
+  const messages=Array.isArray(c.messages)?c.messages.slice(-1500).map(m=>({
+    id:String(m.id||makeId()),senderId:String(m.senderId||''),name:escName(m.name,32)||'Guest',text:String(m.text||'').slice(0,4000),ts:Number(m.ts)||Date.now(),system:!!m.system
+  })).filter(m=>m.system||m.text):[];
+  return {id,type,name:escName(c.name,48)||(type==='group'?'New group':'New conversation'),createdAt:Number(c.createdAt)||Date.now(),updatedAt:Number(c.updatedAt)||Date.now(),members:safeMembers,messages};
+}
+function loadLocal(){
+  try{
+    const raw=localStorage.getItem(STORAGE_KEY);
+    if(raw){const parsed=JSON.parse(raw);if(parsed&&Array.isArray(parsed.conversations)){hadLocalSnapshot=true;state={version:3,userId:String(parsed.userId||state.userId),name:escName(parsed.name,20)||'Guest',conversations:[],updatedAt:Number(parsed.updatedAt)||Date.now()};state.conversations=parsed.conversations.map(normalizeConversation).filter(Boolean);}}
+    if(!hadLocalSnapshot)state.updatedAt=0;
+  }catch(e){console.warn('Could not read local chat history',e);}
+  try{localStorage.setItem(ID_KEY,state.userId);localStorage.setItem(NAME_KEY,state.name);}catch(e){}
+  // A refresh must not make old peers look online.
+  state.conversations.forEach(c=>Object.values(c.members).forEach(m=>m.online=m.id===state.userId));
+}
+function openDatabase(){
+  if(!('indexedDB' in window))return Promise.resolve(null);
+  if(dbPromise)return dbPromise;
+  dbPromise=new Promise(resolve=>{
+    try{
+      const req=indexedDB.open('orbit-p2p-chat-db',1);
+      req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains('snapshots'))db.createObjectStore('snapshots');};
+      req.onsuccess=()=>resolve(req.result);
+      req.onerror=()=>resolve(null);
+    }catch(e){resolve(null);}
+  });
+  return dbPromise;
+}
+async function readDatabase(){
+  const db=await openDatabase();if(!db)return null;
+  return new Promise(resolve=>{try{const tx=db.transaction('snapshots','readonly');const req=tx.objectStore('snapshots').get('state');req.onsuccess=()=>resolve(req.result||null);req.onerror=()=>resolve(null);}catch(e){resolve(null);}});
+}
+function makeSnapshot(){return {version:3,userId:state.userId,name:state.name,conversations:state.conversations,updatedAt:state.updatedAt};}
+function scheduleDatabaseSave(snapshot){
+  clearTimeout(saveTimer);
+  saveTimer=setTimeout(async()=>{const db=await openDatabase();if(!db)return;try{const tx=db.transaction('snapshots','readwrite');tx.objectStore('snapshots').put(snapshot,'state');}catch(e){console.warn('IndexedDB save failed',e);}},120);
+}
+function saveState(){
+  state.updatedAt=Date.now();
+  const snapshot=makeSnapshot();
+  let localOk=true;
+  try{localStorage.setItem(STORAGE_KEY,JSON.stringify(snapshot));localStorage.setItem(NAME_KEY,state.name);localStorage.setItem(ID_KEY,state.userId);hadLocalSnapshot=true;}catch(e){localOk=false;console.warn('Local save failed',e);}
+  scheduleDatabaseSave(snapshot);
+  $('saveState').textContent=localOk?'Saved locally':'Backup storage only';
+  $('saveState').style.color=localOk?'':'#e2b56f';
+  hasLocalEdits=true;
+}
+async function hydrateFromDatabase(){
+  const before=state.updatedAt;
+  const backup=await readDatabase();
+  if(!backup||!Array.isArray(backup.conversations))return;
+  if(Number(backup.updatedAt)>Number(state.updatedAt)&&!hasLocalEdits){
+    state={version:3,userId:String(backup.userId||state.userId),name:escName(backup.name,20)||'Guest',conversations:[],updatedAt:Number(backup.updatedAt)||Date.now()};
+    state.conversations=backup.conversations.map(normalizeConversation).filter(Boolean);
+    state.conversations.forEach(c=>Object.values(c.members).forEach(m=>m.online=m.id===state.userId));
+    renderAll();
+  }
+}
+function persistNow(){
+  try{localStorage.setItem(STORAGE_KEY,JSON.stringify(makeSnapshot()));hadLocalSnapshot=true;}catch(e){}
+}
+window.addEventListener('beforeunload',persistNow);
+window.addEventListener('pagehide',persistNow);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')persistNow();});
+
+function findConversation(id){return state.conversations.find(c=>c.id===id)||null;}
+function getPeers(id){if(!peersByConversation.has(id))peersByConversation.set(id,[]);return peersByConversation.get(id);}
+function getOpenPeers(id){return getPeers(id).filter(p=>p.dc&&p.dc.readyState==='open');}
+function sortConversations(){return state.conversations.slice().sort((a,b)=>b.updatedAt-a.updatedAt);}
+function lastMessage(c){return c.messages.length?c.messages[c.messages.length-1]:null;}
+function preview(c){const m=lastMessage(c);if(!m)return c.type==='group'?'Group chat · No messages yet':'Direct message · No messages yet';return m.system?m.text:(m.senderId===state.userId?'You: ':'')+m.text;}
+function timeLabel(ts){const d=new Date(ts||Date.now()),now=new Date();if(d.toDateString()===now.toDateString())return d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});return d.toLocaleDateString([],{month:'numeric',day:'numeric'});}
+function updateIdentity(){const n=getName();$('sideName').textContent=n;$('railUser').textContent=initials(n);$('sideUser').textContent=initials(n);$('profileName').value=n;}
+function renderSidebar(){
+  const list=$('conversationList'),q=$('search').value.trim().toLowerCase();list.textContent='';
+  const cs=sortConversations().filter(c=>!q||(c.name+' '+preview(c)).toLowerCase().includes(q));
+  $('convCount').textContent=String(state.conversations.length);
+  if(!cs.length){const empty=document.createElement('div');empty.className='empty-list';empty.textContent=q?'No matching conversations.':'Your conversations will appear here. Start a DM or make a group.';list.appendChild(empty);return;}
+  cs.forEach(c=>{
+    const btn=document.createElement('button');btn.className='conv-item'+(c.id===activeId?' active':'');btn.type='button';btn.addEventListener('click',()=>{openConversation(c.id);$('sidebar').classList.remove('mobile-open');});
+    const av=document.createElement('div');av.className='conv-avatar'+(c.type==='group'?' group':'');av.textContent=c.type==='group'?'♧':initials(c.name);
+    if(c.type==='dm'&&Object.values(c.members).some(m=>m.id!==state.userId&&m.online)){const dot=document.createElement('i');dot.className='online-dot';av.appendChild(dot);}
+    const copy=document.createElement('div');copy.className='conv-copy';
+    const row=document.createElement('div');row.className='conv-title-row';const title=document.createElement('div');title.className='conv-title';title.textContent=c.name;const time=document.createElement('div');time.className='conv-time';time.textContent=lastMessage(c)?timeLabel(lastMessage(c).ts):'';row.append(title,time);
+    const p=document.createElement('div');p.className='conv-preview';p.textContent=preview(c);copy.append(row,p);btn.append(av,copy);list.appendChild(btn);
+  });
+}
+function openConversation(id){
+  const c=findConversation(id);if(!c)return;activeId=id;
+  $('welcome').classList.add('hidden');$('chatView').style.display='flex';$('inviteBtn').disabled=false;
+  $('headerAvatar').textContent=c.type==='group'?'♧':initials(c.name);$('headerAvatar').className='chat-avatar'+(c.type==='group'?' group':'');
+  $('headerEyebrow').textContent=c.type==='group'?'GROUP CHAT':'DIRECT MESSAGE';$('chatTitle').textContent=c.name;
+  renderSidebar();renderMessages();renderMembers();updateConnectionStatus();$('messageInput').placeholder='Message '+c.name+'…';
+  setTimeout(()=>$('messageInput').focus(),20);
+}
+function renderAll(){updateIdentity();renderSidebar();if(activeId&&findConversation(activeId))openConversation(activeId);else if(state.conversations.length){openConversation(sortConversations()[0].id);}else{$('welcome').classList.remove('hidden');$('chatView').style.display='none';$('inviteBtn').disabled=true;setStatus('Not connected');}}
+function addSystemMessage(c,text){const msg={id:makeId(),senderId:'',name:'System',text,ts:Date.now(),system:true};c.messages.push(msg);c.updatedAt=Date.now();if(c.messages.length>1500)c.messages=c.messages.slice(-1500);saveState();if(activeId===c.id)renderMessages();renderSidebar();}
+function renderMessages(){
+  const c=findConversation(activeId);if(!c)return;const log=$('log');const wasNearBottom=log.scrollHeight-log.scrollTop-log.clientHeight<100;log.textContent='';let lastDate='';
+  c.messages.forEach(m=>{
+    const d=new Date(m.ts||Date.now());const dateKey=d.toDateString();
+    if(dateKey!==lastDate){const divider=document.createElement('div');divider.className='date-divider';divider.textContent=d.toLocaleDateString([],{weekday:'long',month:'long',day:'numeric',year:d.getFullYear()!==new Date().getFullYear()?'numeric':undefined});log.appendChild(divider);lastDate=dateKey;}
+    if(m.system){const sys=document.createElement('div');sys.className='system-message';sys.textContent=m.text;log.appendChild(sys);return;}
+    const row=document.createElement('article');row.className='message';
+    const avatar=document.createElement('div');avatar.className='msg-avatar';avatar.textContent=initials(m.name);
+    const body=document.createElement('div');body.className='message-body';
+    const meta=document.createElement('div');meta.className='message-meta';const who=document.createElement('strong');who.textContent=m.senderId===state.userId?'You':m.name;const time=document.createElement('time');time.textContent=d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});meta.append(who,time);
+    const text=document.createElement('div');text.className='message-text';text.textContent=m.text;body.append(meta,text);row.append(avatar,body);log.appendChild(row);
+  });
+  if(wasNearBottom||c.messages.length<4)log.scrollTop=log.scrollHeight;
+}
+function renderMembers(){
+  const c=findConversation(activeId),list=$('membersList');list.textContent='';if(!c){$('memberCount').textContent='0';return;}
+  const members=Object.values(c.members).sort((a,b)=>(a.id===state.userId?-1:b.id===state.userId?1:(b.online?1:0)-(a.online?1:0)));
+  $('memberCount').textContent=String(members.length);
+  const online=members.filter(m=>m.id===state.userId||m.online),offline=members.filter(m=>m.id!==state.userId&&!m.online);
+  function addSection(label,items){if(!items.length)return;const h=document.createElement('div');h.className='member-section';h.textContent=label+' — '+items.length;list.appendChild(h);items.forEach(m=>{const row=document.createElement('div');row.className='member';const av=document.createElement('div');av.className='member-avatar'+((m.id===state.userId||m.online)?' online':'');av.textContent=initials(m.name);const names=document.createElement('div');names.style.minWidth='0';const n=document.createElement('div');n.className='member-name';n.textContent=m.id===state.userId?getName()+' (you)':m.name;const st=document.createElement('div');st.className='member-state';st.textContent=m.id===state.userId?'This device':m.online?'Connected':'Offline';names.append(n,st);row.append(av,names);list.appendChild(row);});}
+  addSection('ONLINE',online);addSection('OFFLINE',offline);
+  if(!members.length){const e=document.createElement('div');e.className='empty-list';e.textContent='No members yet.';list.appendChild(e);}
+}
+function updateConnectionStatus(){const c=findConversation(activeId);if(!c){setStatus('Not connected');$('connectionPill').classList.remove('online');return;}const n=getOpenPeers(c.id).length;setStatus(n?`Connected · ${n} ${n===1?'peer':'peers'}`:'Not connected');$('connectionPill').classList.toggle('online',n>0);}
+function createConversation(type,name){
+  const c={id:makeId(),type:type==='group'?'group':'dm',name:escName(name,48)||(type==='group'?'New group':'New DM'),createdAt:Date.now(),updatedAt:Date.now(),members:{},messages:[]};
+  c.members[state.userId]={id:state.userId,name:getName(),online:true,joinedAt:Date.now()};state.conversations.push(c);saveState();openConversation(c.id);return c;
+}
+function addMember(c,id,name,online){
+  if(!c||!id)return false;const existed=!!c.members[id];c.members[id]={id:String(id),name:escName(name,32)||'Guest',online:!!online,joinedAt:existed?c.members[id].joinedAt:Date.now()};if(id===state.userId)c.members[id].name=getName();return !existed;
+}
+function promoteToGroup(c){
+  if(c.type!=='dm')return;
+  const remote=Object.keys(c.members).filter(id=>id!==state.userId);
+  if(remote.length>=1){c.type='group';c.name=c.name&&c.name!=='New DM'?c.name+' group':getName()+'’s group';c.updatedAt=Date.now();const routeId=makeId();seenRoutes.add(c.id+'|'+routeId);broadcast(c.id,{kind:'metadata',conversation:{type:c.type,name:c.name},routeId});addSystemMessage(c,'This conversation became a group when another person was invited.');openConversation(c.id);}
+}
+function encodeSignal(obj){const raw=JSON.stringify(obj);return btoa(unescape(encodeURIComponent(raw)));}
+function decodeSignal(value){const s=String(value||'').trim();if(!s)throw new Error('Paste an invite or reply code first.');try{if(s[0]==='{')return JSON.parse(s);return JSON.parse(decodeURIComponent(escape(atob(s.replace(/\s+/g,'')))));}catch(e){throw new Error('That code is not valid. Copy the full code and try again.');}}
+function descriptionFromSignal(s){return s&&((s.offer&&s.offer.type)?s.offer:(s.answer&&s.answer.type)?s.answer:(s.description&&s.description.type)?s.description:(s.type&&s.sdp)?s:null);}
+function gatherCandidates(pc){return new Promise(resolve=>{if(pc.iceGatheringState==='complete')return resolve();let done=false;const finish=()=>{if(done)return;done=true;clearTimeout(timer);pc.removeEventListener('icegatheringstatechange',check);resolve();};const check=()=>{if(pc.iceGatheringState==='complete')finish();};const timer=setTimeout(finish,8000);pc.addEventListener('icegatheringstatechange',check);});}
+function getRtcConfig(){const servers=[{urls:['stun:stun.l.google.com:19302','stun:stun1.l.google.com:19302','stun:stun.cloudflare.com:3478']}];try{const t=JSON.parse(localStorage.getItem(TURN_KEY)||'null');if(t&&t.urls){servers.push({urls:String(t.urls).split(',').map(x=>x.trim()).filter(Boolean),username:t.username||'',credential:t.credential||''});}}catch(e){}return {iceServers:servers};}
+function sendPacket(peer,packet){if(peer&&peer.dc&&peer.dc.readyState==='open'){try{peer.dc.send(JSON.stringify(packet));return true;}catch(e){return false;}}return false;}
+function broadcast(convId,packet,exceptPeer){getOpenPeers(convId).forEach(p=>{if(p!==exceptPeer)sendPacket(p,packet);});}
+function updateConversationActivity(c){c.updatedAt=Date.now();state.updatedAt=Date.now();if(activeId===c.id){renderMembers();updateConnectionStatus();}renderSidebar();}
+function handlePacket(c,peer,packet){
+  if(!packet||typeof packet!=='object')return;
+  if(packet.kind==='hello'){
+    const id=String(packet.peerId||'');if(!id||id===state.userId)return;
+    const isDirect=packet.direct===true;
+    const isNew=addMember(c,id,packet.name||'Guest',true);
+    if(isDirect){peer.remoteId=id;peer.remoteName=escName(packet.name,32)||'Guest';}
+    if(isNew)addSystemMessage(c,(escName(packet.name,32)||'Someone')+' joined the conversation.');else{saveState();if(activeId===c.id)renderMembers();}
+    const routeId=String(packet.routeId||makeId());
+    if(!seenRoutes.has(c.id+'|'+routeId)){seenRoutes.add(c.id+'|'+routeId);broadcast(c.id,{kind:'hello',peerId:id,name:escName(packet.name,32)||'Guest',direct:false,routeId},peer);}
+    updateConversationActivity(c);return;
+  }
+  if(packet.kind==='member-left'){
+    const id=String(packet.peerId||'');if(!id||id===state.userId)return;
+    const routeId=String(packet.routeId||makeId());
+    if(!seenRoutes.has(c.id+'|'+routeId)){seenRoutes.add(c.id+'|'+routeId);if(c.members[id]&&!getOpenPeers(c.id).some(p=>p!==peer&&p.remoteId===id))c.members[id].online=false;saveState();if(activeId===c.id)renderMembers();broadcast(c.id,{kind:'member-left',peerId:id,routeId},peer);}
+    return;
+  }
+  if(packet.kind==='metadata'&&packet.conversation){
+    const routeId=String(packet.routeId||makeId());if(seenRoutes.has(c.id+'|'+routeId))return;seenRoutes.add(c.id+'|'+routeId);
+    if(packet.conversation.type==='group')c.type='group';if(packet.conversation.name)c.name=escName(packet.conversation.name,48);saveState();if(activeId===c.id)openConversation(c.id);broadcast(c.id,{...packet,routeId},peer);return;
+  }
+  if(packet.kind==='sync'&&Array.isArray(packet.messages)){
+    let changed=false;const known=new Set(c.messages.map(m=>m.id));
+    packet.messages.slice(-300).forEach(m=>{if(!m||!m.id||known.has(String(m.id))||typeof m.text!=='string')return;known.add(String(m.id));c.messages.push({id:String(m.id),senderId:String(m.senderId||''),name:escName(m.name,32)||'Guest',text:String(m.text).slice(0,4000),ts:Number(m.ts)||Date.now(),system:!!m.system});changed=true;});
+    if(changed){c.messages=c.messages.slice(-1500);c.updatedAt=Date.now();saveState();if(activeId===c.id)renderMessages();renderSidebar();}
+    return;
+  }
+  // Accept packets from the previous single-room version as well.
+  if(!packet.kind&&typeof packet.text==='string')packet={kind:'message',id:packet.id||makeId(),senderId:packet.senderId||'',name:packet.name||'Guest',text:packet.text,ts:packet.ts};
+  if(packet.kind==='message'&&typeof packet.text==='string'){
+    const id=String(packet.id||makeId());if(c.messages.some(m=>m.id===id))return;
+    const m={id,senderId:String(packet.senderId||''),name:escName(packet.name,32)||'Guest',text:String(packet.text).slice(0,4000),ts:Number(packet.ts)||Date.now(),system:false};
+    if(m.senderId===state.userId)return;
+    c.messages.push(m);if(c.messages.length>1500)c.messages=c.messages.slice(-1500);c.updatedAt=Date.now();saveState();if(activeId===c.id)renderMessages();renderSidebar();broadcast(c.id,{kind:'message',...m},peer);
+  }
+}
+function wire(pc,dc,convId,remoteName){
+  const c=findConversation(convId);if(!c)return null;
+  const peer={pc,dc,convId,remoteId:null,remoteName:remoteName||'Guest',closed:false};getPeers(convId).push(peer);
+  dc.onopen=()=>{
+    const current=findConversation(convId);if(!current)return;
+    sendPacket(peer,{kind:'hello',peerId:state.userId,name:getName(),direct:true,routeId:makeId()});
+    const myMember=current.members[state.userId];if(myMember){myMember.name=getName();myMember.online=true;}
+    if(current.messages.length)sendPacket(peer,{kind:'sync',messages:current.messages.slice(-300)});
+    updateConversationActivity(current);if(activeId===convId)updateConnectionStatus();
+  };
+  dc.onmessage=e=>{let packet;try{packet=JSON.parse(e.data);}catch(err){return;}const current=findConversation(convId);if(current)handlePacket(current,peer,packet);};
+  function gone(){if(peer.closed)return;peer.closed=true;const arr=getPeers(convId),i=arr.indexOf(peer);if(i>=0)arr.splice(i,1);const current=findConversation(convId);if(current&&peer.remoteId&&!arr.some(p=>p.remoteId===peer.remoteId&&!p.closed)){if(current.members[peer.remoteId])current.members[peer.remoteId].online=false;const routeId=makeId();seenRoutes.add(current.id+'|'+routeId);broadcast(convId,{kind:'member-left',peerId:peer.remoteId,routeId});saveState();if(activeId===convId)renderMembers();}if(current)updateConversationActivity(current);if(activeId===convId)updateConnectionStatus();}
+  dc.onclose=gone;dc.onerror=()=>{};pc.onconnectionstatechange=()=>{if(['failed','closed'].includes(pc.connectionState))gone();};
+  return peer;
+}
+function inviteMetadata(c,inviteId){return {app:'orbit-p2p',version:3,kind:'offer',inviteId,conversation:{id:c.id,type:c.type,name:c.type==='dm'?getName():c.name,createdAt:c.createdAt},inviter:{id:state.userId,name:getName()}};}
+async function makeInvite(c){
+  if(!c)throw new Error('Choose a conversation first.');
+  promoteToGroup(c);
+  const inviteId=makeId(),pc=new RTCPeerConnection(getRtcConfig()),dc=pc.createDataChannel('orbit-chat');wire(pc,dc,c.id,'Guest');
+  await pc.setLocalDescription(await pc.createOffer());await gatherCandidates(pc);
+  const payload=inviteMetadata(c,inviteId);payload.offer={type:pc.localDescription.type,sdp:pc.localDescription.sdp};
+  pendingOffers.set(inviteId,{pc,convId:c.id,createdAt:Date.now()});activeInviteId=inviteId;
+  return encodeSignal(payload);
+}
+function ensureConversationFromInvite(signal){
+  const meta=signal.conversation||{},inviter=signal.inviter||{};const id=String(meta.id||makeId());let c=findConversation(id);
+  if(!c){const type=meta.type==='group'?'group':'dm';const name=type==='group'?(meta.name||'Group chat'):(inviter.name||'New DM');c={id,type,name:escName(name,48),createdAt:Number(meta.createdAt)||Date.now(),updatedAt:Date.now(),members:{},messages:[]};c.members[state.userId]={id:state.userId,name:getName(),online:true,joinedAt:Date.now()};state.conversations.push(c);}
+  else if(meta.type==='group'){c.type='group';if(meta.name)c.name=escName(meta.name,48);}
+  if(inviter.id)addMember(c,String(inviter.id),inviter.name||'Guest',true);
+  c.updatedAt=Date.now();saveState();return c;
+}
+async function createReply(inviteText){
+  const signal=decodeSignal(inviteText);const offer=descriptionFromSignal(signal);if(!offer||offer.type!=='offer')throw new Error('That code is not an invite. Ask for a fresh invite code.');
+  const c=ensureConversationFromInvite(signal),pc=new RTCPeerConnection(getRtcConfig());
+  pc.ondatachannel=e=>wire(pc,e.channel,c.id,signal.inviter&&signal.inviter.name||'Guest');
+  await pc.setRemoteDescription(offer);await pc.setLocalDescription(await pc.createAnswer());await gatherCandidates(pc);
+  const answer={app:'orbit-p2p',version:3,kind:'answer',inviteId:String(signal.inviteId||''),conversationId:c.id,answer:{type:pc.localDescription.type,sdp:pc.localDescription.sdp},peer:{id:state.userId,name:getName()}};
+  openConversation(c.id);renderSidebar();return encodeSignal(answer);
+}
+async function connectAnswer(answerText){
+  const signal=decodeSignal(answerText),answer=descriptionFromSignal(signal);if(!answer||answer.type!=='answer')throw new Error('That code is not a reply. Ask the other person to create a reply code.');
+  let inviteId=String(signal.inviteId||'');let pending=pendingOffers.get(inviteId);
+  if(!pending&&signal.conversationId){for(const [key,value] of pendingOffers.entries()){if(value.convId===signal.conversationId){inviteId=key;pending=value;break;}}}
+  if(!pending)throw new Error('No matching invite is waiting on this device. Generate a new invite and try again.');
+  await pending.pc.setRemoteDescription(answer);pendingOffers.delete(inviteId);if(activeInviteId===inviteId)activeInviteId=null;
+  const c=findConversation(pending.convId);if(c){if(signal.peer&&signal.peer.id)addMember(c,String(signal.peer.id),signal.peer.name||'Guest',true);addSystemMessage(c,'Invite accepted. Connecting…');openConversation(c.id);}
+  return true;
+}
+function newCode(){const a=new Uint32Array(6);crypto.getRandomValues(a);let s='';for(let i=0;i<6;i++)s+=ALPHA[a[i]%ALPHA.length];return s;}
+function topic(code,suffix){return 'orbitchat-'+code.toUpperCase()+'-'+suffix;}
+async function createShortCode(){
+  const c=findConversation(activeId);if(!c)throw new Error('Open a conversation first.');
+  const invite=await makeInvite(c),code=newCode();const r=await fetch(NTFY+topic(code,'o'),{method:'POST',body:invite});if(!r.ok)throw new Error('The short-code relay could not be reached. Use the long invite code instead.');
+  if(shortEventSource)shortEventSource.close();shortEventSource=new EventSource(NTFY+topic(code,'a')+'/sse');
+  shortEventSource.onmessage=async e=>{try{const event=JSON.parse(e.data);if(!event.message)return;shortEventSource.close();shortEventSource=null;await connectAnswer(event.message);$('inviteStatus').textContent='Short-code connection accepted.';showToast('Connected to the conversation');}catch(err){$('inviteStatus').textContent=err.message||'Short-code reply failed.';}};
+  return code;
+}
+async function joinShortCode(code){
+  code=String(code||'').trim().toUpperCase();if(code.length!==6)throw new Error('Short codes are 6 characters.');
+  const r=await fetch(NTFY+topic(code,'o')+'/json?poll=1&since=all');if(!r.ok)throw new Error('Could not reach the short-code relay.');
+  const lines=(await r.text()).split('\n').filter(Boolean);let offer=null;lines.forEach(line=>{try{const j=JSON.parse(line);if(j.event==='message'&&j.message)offer=j.message;}catch(e){}});
+  if(!offer)throw new Error('No invite found for that code. Check it or ask for a new one.');
+  const reply=await createReply(offer);const post=await fetch(NTFY+topic(code,'a'),{method:'POST',body:reply});if(!post.ok)throw new Error('Could not send the reply through the short-code relay.');return true;
+}
+
+function sendMessage(text){
+  const c=findConversation(activeId);if(!c)return;const value=String(text||'').trim();if(!value)return;
+  const msg={id:makeId(),senderId:state.userId,name:getName(),text:value.slice(0,4000),ts:Date.now(),system:false};
+  c.messages.push(msg);if(c.messages.length>1500)c.messages=c.messages.slice(-1500);c.updatedAt=Date.now();saveState();renderMessages();renderSidebar();
+  broadcast(c.id,{kind:'message',...msg});$('messageInput').value='';resizeComposer();
+  if(!getOpenPeers(c.id).length)setStatus('Saved locally · waiting for peers');else updateConnectionStatus();
+}
+function resizeComposer(){const t=$('messageInput');t.style.height='auto';t.style.height=Math.min(t.scrollHeight,140)+'px';}
+async function copyText(text){try{await navigator.clipboard.writeText(text);showToast('Copied to clipboard');}catch(e){const ta=document.createElement('textarea');ta.value=text;document.body.appendChild(ta);ta.select();try{document.execCommand('copy');showToast('Copied to clipboard');}catch(x){showToast('Copy failed — select the code manually');}ta.remove();}}
+function exportBackup(){const blob=new Blob([JSON.stringify(makeSnapshot(),null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='orbit-chat-backup-'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);showToast('Backup exported');}
+function importBackup(file){return new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>{try{const data=JSON.parse(r.result);if(!data||!Array.isArray(data.conversations))throw new Error('That file is not an Orbit chat backup.');const incoming=data.conversations.map(normalizeConversation).filter(Boolean);const byId=new Map(state.conversations.map(c=>[c.id,c]));incoming.forEach(c=>{const old=byId.get(c.id);if(!old)byId.set(c.id,c);else{const known=new Set(old.messages.map(m=>m.id));c.messages.forEach(m=>{if(!known.has(m.id))old.messages.push(m);});old.messages=old.messages.slice(-1500);Object.assign(old.members,c.members);old.updatedAt=Math.max(old.updatedAt,c.updatedAt);}});state.conversations=Array.from(byId.values());saveState();renderAll();resolve();}catch(e){reject(e);}};r.onerror=()=>reject(new Error('Could not read that file.'));r.readAsText(file);});}
+function showCreate(type){selectedType=type||'dm';document.querySelectorAll('.type-option').forEach(b=>b.classList.toggle('active',b.dataset.type===selectedType));updateCreateLabel();$('createName').value='';showModal('createModal');}
+function updateCreateLabel(){$('createNameLabel').textContent=selectedType==='group'?'What should the group be called?':'What should this DM be called?';$('createName').placeholder=selectedType==='group'?'e.g. Weekend plans':'Their name (e.g. Alex)';}
+function createAndInvite(){const name=escName($('createName').value,48);const c=createConversation(selectedType,name);closeModal('createModal');openInvite(c);}
+function openInvite(c){const conv=c||findConversation(activeId);if(!conv)return;activeId=conv.id;$('inviteOut').textContent='Your invite code will appear here.';$('answerInput').value='';$('copyInviteBtn').disabled=true;$('inviteStatus').textContent='';$('connectStatus').textContent='';showModal('inviteModal');}
+function loadTurnFields(){try{const t=JSON.parse(localStorage.getItem(TURN_KEY)||'null');if(t){$('turnUrl').value=t.urls||'';$('turnUser').value=t.username||'';$('turnPass').value=t.credential||'';}}catch(e){}}
+
+// GitHub-backed updater. The repository must be public so a standalone HTML file can
+// read version.json and the current app without storing a GitHub token in the client.
+function compareVersions(a,b){
+  const clean=v=>String(v||'0').replace(/^v/i,'').split(/[+-]/)[0].split('.').map(x=>{const n=parseInt(x,10);return Number.isFinite(n)?n:0;});
+  const av=clean(a),bv=clean(b);for(let i=0;i<Math.max(av.length,bv.length,3);i++){const x=av[i]||0,y=bv[i]||0;if(x!==y)return x>y?1:-1;}return 0;
+}
+function updateManifestUrl(){return `https://raw.githubusercontent.com/${UPDATE_OWNER}/${UPDATE_REPO}/${UPDATE_BRANCH}/version.json`;}
+function updateHtmlUrl(file){return `https://raw.githubusercontent.com/${UPDATE_OWNER}/${UPDATE_REPO}/${UPDATE_BRANCH}/${String(file||'index.html').split('/').map(encodeURIComponent).join('/')}`;}
+function openUpdateDialog(){ $('installedVersion').textContent=APP_VERSION; showModal('updateModal'); }
+async function checkForUpdates(manual){
+  if(manual)openUpdateDialog();
+  const status=$('updateStatus');const download=$('downloadUpdateBtn');
+  if(manual){status.textContent='Checking GitHub for updates…';download.disabled=true;}
+  if(!navigator.onLine){if(manual)status.textContent='You appear to be offline. Connect to the internet and try again.';return;}
+  try{
+    const response=await fetch(updateManifestUrl(),{cache:'no-store',headers:{'Accept':'application/json'}});
+    if(!response.ok)throw new Error(`GitHub returned HTTP ${response.status}.`);
+    const manifest=await response.json();
+    if(!manifest||typeof manifest.version!=='string'||!/^\d+\.\d+\.\d+/.test(manifest.version))throw new Error('The GitHub version.json file is missing a valid version number.');
+    localStorage.setItem(UPDATE_CHECK_KEY,String(Date.now()));
+    if(compareVersions(manifest.version,APP_VERSION)>0){
+      availableUpdate={version:manifest.version,file:manifest.file||'index.html',notes:String(manifest.releaseNotes||'A newer version is available.')};
+      $('updateStatus').textContent=`Version ${availableUpdate.version} is available (you have ${APP_VERSION}).`;$('updateNotes').textContent=availableUpdate.notes;$('updateNotesWrap').classList.remove('hidden');download.disabled=false;$('checkUpdateBtn').textContent='Update available';$('checkUpdateBtn').classList.add('update-ready');
+      if(!manual)showToast(`Orbit ${availableUpdate.version} is available · tap Updates`);
+    }else{
+      availableUpdate=null;$('updateStatus').textContent=`You're up to date. Installed version: ${APP_VERSION}.`;$('updateNotesWrap').classList.add('hidden');download.disabled=true;$('checkUpdateBtn').textContent='↻ Updates';$('checkUpdateBtn').classList.remove('update-ready');if(manual)showToast('Orbit is up to date');
+    }
+  }catch(error){
+    if(manual)status.textContent=`Could not check for updates. ${error.message} Make sure the public repository and version.json have been published.`;
+    console.warn('Orbit update check failed:',error);
+  }
+}
+async function downloadAvailableUpdate(){
+  if(!availableUpdate)return;const btn=$('downloadUpdateBtn');btn.disabled=true;btn.textContent='Downloading…';
+  try{
+    const response=await fetch(updateHtmlUrl(availableUpdate.file),{cache:'no-store'});if(!response.ok)throw new Error(`GitHub returned HTTP ${response.status}.`);
+    const blob=await response.blob();if(!blob.size||blob.size>8*1024*1024)throw new Error('The downloaded app file is empty or unexpectedly large.');
+    const url=URL.createObjectURL(new Blob([blob],{type:'text/html;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='Orbit.html';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+    $('updateStatus').textContent=`Orbit ${availableUpdate.version} downloaded. Open the downloaded Orbit.html and replace your previous copy.`;showToast('Update downloaded');
+  }catch(error){$('updateStatus').textContent=`Download failed. ${error.message}`;}
+  finally{btn.disabled=false;btn.textContent='Download update';}
+}
+
+// Main interactions
+$('newBtn').onclick=()=>showCreate('dm');$('newDmBtn').onclick=()=>showCreate('dm');$('newGroupBtn').onclick=()=>showCreate('group');$('railNew').onclick=()=>showCreate('dm');$('welcomeDm').onclick=()=>showCreate('dm');$('welcomeGroup').onclick=()=>showCreate('group');
+$('welcomeJoin').onclick=()=>showModal('joinModal');$('joinBtn').onclick=()=>showModal('joinModal');$('inviteBtn').onclick=()=>openInvite();
+document.querySelectorAll('[data-type]').forEach(b=>b.addEventListener('click',()=>{selectedType=b.dataset.type;document.querySelectorAll('.type-option').forEach(x=>x.classList.toggle('active',x===b));updateCreateLabel();}));
+$('createConfirm').onclick=createAndInvite;$('search').addEventListener('input',renderSidebar);
+$('messageForm').addEventListener('submit',e=>{e.preventDefault();sendMessage($('messageInput').value);});
+$('messageInput').addEventListener('input',resizeComposer);
+$('messageInput').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendMessage($('messageInput').value);}});
+$('makeInviteBtn').onclick=async()=>{try{$('inviteStatus').textContent='Creating invite…';const c=findConversation(activeId);const code=await makeInvite(c);$('inviteOut').textContent=code;$('copyInviteBtn').disabled=false;$('inviteStatus').textContent='Invite ready. Send it to the person you want to add.';}catch(e){$('inviteStatus').textContent=e.message||'Could not create invite.';}};
+$('copyInviteBtn').onclick=()=>copyText($('inviteOut').textContent);
+$('connectAnswerBtn').onclick=async()=>{try{$('connectStatus').textContent='Connecting…';await connectAnswer($('answerInput').value);$('connectStatus').textContent='Reply accepted. Waiting for the connection to open.';$('answerInput').value='';showToast('Reply accepted');}catch(e){$('connectStatus').textContent=e.message||'Could not connect.';}};
+$('shortCodeBtn').onclick=async()=>{try{$('inviteStatus').textContent='Creating short code…';const code=await createShortCode();$('inviteStatus').textContent='Short code: '+code+' · Share it with the other person.';showToast('Short code created: '+code);}catch(e){$('inviteStatus').textContent=e.message||'Could not create short code.';}};
+$('makeReplyBtn').onclick=async()=>{try{$('joinStatus').textContent='Preparing reply…';const reply=await createReply($('joinInviteInput').value);$('replyOut').textContent=reply;$('copyReplyBtn').disabled=false;$('joinStatus').textContent='Reply ready. Copy it and send it back to the inviter.';}catch(e){$('joinStatus').textContent=e.message||'Could not create a reply.';}};
+$('copyReplyBtn').onclick=()=>copyText($('replyOut').textContent);
+$('joinShortBtn').onclick=async()=>{try{$('joinStatus').textContent='Looking up short code…';await joinShortCode($('shortJoinInput').value);$('joinStatus').textContent='Reply sent. The conversation is ready when the inviter connects.';showToast('Joined — connecting…');closeModal('joinModal');}catch(e){$('joinStatus').textContent=e.message||'Could not join with that code.';}};
+$('saveTurnBtn').onclick=()=>{try{localStorage.setItem(TURN_KEY,JSON.stringify({urls:$('turnUrl').value,username:$('turnUser').value,credential:$('turnPass').value}));showToast('TURN settings saved');}catch(e){showToast('Could not save TURN settings');}};
+$('settingsBtn').onclick=()=>{updateIdentity();loadTurnFields();$('settingsVersion').textContent=`Orbit version ${APP_VERSION} · update checks are automatic when online.`;showModal('settingsModal');};
+$('checkUpdateBtn').onclick=()=>checkForUpdates(true);$('settingsCheckUpdateBtn').onclick=()=>checkForUpdates(true);$('checkAgainBtn').onclick=()=>checkForUpdates(true);$('downloadUpdateBtn').onclick=downloadAvailableUpdate;
+$('renameBtn').onclick=()=>{updateIdentity();showModal('settingsModal');$('profileName').focus();};
+$('saveProfileBtn').onclick=()=>{state.name=escName($('profileName').value,20)||'Guest';Object.values(state.conversations).forEach(()=>{});state.conversations.forEach(c=>{if(c.members[state.userId])c.members[state.userId].name=state.name;});try{localStorage.setItem(NAME_KEY,state.name);}catch(e){}saveState();updateIdentity();renderMembers();closeModal('settingsModal');showToast('Display name saved');};
+$('backupBtn').onclick=exportBackup;$('settingsExportBtn').onclick=exportBackup;$('settingsImportBtn').onclick=()=>$('backupFile').click();
+$('backupFile').onchange=async()=>{const file=$('backupFile').files[0];if(!file)return;try{await importBackup(file);closeModal('settingsModal');showToast('Backup imported');}catch(e){showToast(e.message||'Import failed');}finally{$('backupFile').value='';}};
+$('clearHistoryBtn').onclick=()=>{if(!confirm('Delete all conversations saved in this browser? This cannot be undone. Export a backup first if you need one.'))return;state.conversations=[];activeId=null;peersByConversation.forEach(arr=>arr.forEach(p=>{try{p.pc.close();}catch(e){}}));peersByConversation.clear();pendingOffers.forEach(p=>{try{p.pc.close();}catch(e){}});pendingOffers.clear();saveState();renderAll();closeModal('settingsModal');showToast('Local chat history cleared');};
+$('mobileNav').onclick=()=>$('sidebar').classList.toggle('mobile-open');
+document.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',()=>closeModal(b.dataset.close)));
+document.querySelectorAll('.modal-backdrop').forEach(m=>m.addEventListener('click',e=>{if(e.target===m)closeModal(m.id);}));
+document.addEventListener('keydown',e=>{if(e.key==='Escape')document.querySelectorAll('.modal-backdrop.show').forEach(m=>closeModal(m.id));});
+
+// Startup and persistence recovery
+loadLocal();updateIdentity();loadTurnFields();renderAll();
+$('installedVersion').textContent=APP_VERSION;
+// Check once on startup, then periodically while online. Users always choose whether to download.
+setTimeout(()=>checkForUpdates(false),1800);
+setInterval(()=>{if(navigator.onLine)checkForUpdates(false);},6*60*60*1000);
+hydrateFromDatabase();
+if(!window.RTCPeerConnection){$('welcome').querySelector('p').textContent='This browser does not support WebRTC. Try a recent version of Chrome, Firefox, Safari, or Edge.';}
+// Keep local presence accurate when the app returns to the foreground.
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){state.conversations.forEach(c=>{if(c.members[state.userId]){c.members[state.userId].online=true;c.members[state.userId].name=getName();}});if(activeId)updateConnectionStatus();}});
+})();
+</script>
+</body>
+</html>
