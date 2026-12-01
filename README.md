@@ -1,10 +1,16 @@
 # Orbit — P2P Messenger
 
-A single-file, browser-based peer-to-peer messenger with direct messages, group chats, local history, backup/restore, and GitHub-backed update notifications.
+A single-file, browser-based peer-to-peer messenger with direct messages, group chats, audio-only voice rooms, local history, backup/restore, and GitHub-backed update notifications.
 
 ## Use
 
 Open `index.html` in a recent browser. The standalone app checks the public GitHub manifest at startup and every six hours while online.
+
+## Voice chat
+
+Open a conversation and select **Voice**. The browser asks for microphone permission. Participants can join the same voice room, mute their microphones, deafen playback, and leave voice independently of text chat.
+
+Voice uses WebRTC audio peer connections negotiated over the conversation's existing data-channel network. Audio is peer-to-peer mesh, so every participant needs a working connection to the other active voice participants. Larger rooms use more device/network resources. Microphone access depends on browser support, permission, and secure-context rules.
 
 ## Update checker
 
@@ -32,6 +38,7 @@ Existing copies will detect the version change at their next check.
 - Conversations are saved in the browser using localStorage with an IndexedDB recovery copy.
 - Export a JSON backup before clearing browser data or moving to another browser/device.
 - Chat history remains local; it is not synchronized or backed up to this repository.
+- Voice audio is not stored by Orbit; it is streamed to connected participants while in a voice room.
 - Never commit private conversations or account credentials.
 
 ## Current version
