@@ -1,5 +1,5 @@
 {
-  "version": "2.0.0",
+  "version": "2.1.0",
   "file": "index.html",
-  "releaseNotes": "Orbit 2.0.0 adds direct messages and group conversations, Fluxer-inspired navigation, local autosave with IndexedDB recovery, chat backup import/export, and a GitHub-backed update checker."
+  "releaseNotes": "Orbit 2.1.0 adds audio-only peer-to-peer voice rooms for DMs and groups, microphone mute, deafen, participant presence, and voice session cleanup. Requires microphone permission."
 }
