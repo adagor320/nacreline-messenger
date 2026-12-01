@@ -1,5 +1,5 @@
 {
-  "version": "2.1.0",
+  "version": "2.1.1",
   "file": "index.html",
-  "releaseNotes": "Orbit 2.1.0 adds audio-only peer-to-peer voice rooms for DMs and groups, microphone mute, deafen, participant presence, and voice session cleanup. Requires microphone permission."
+  "releaseNotes": "Orbit 2.1.1 fixes simultaneous voice-room joins and makes deafen mute incoming playback without muting the microphone. Includes the 2.1.0 peer-to-peer audio rooms, microphone mute, participant presence, and leave controls."
 }
