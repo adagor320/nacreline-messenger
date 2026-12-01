@@ -336,7 +336,7 @@ const ID_KEY = 'orbit-p2p-user-id';
 const NTFY = 'https://ntfy.sh/';
 const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 // Auto-updates are read from this public GitHub repository. Bump version.json with each release.
-const APP_VERSION = '2.1.0';
+const APP_VERSION = '2.1.1';
 const UPDATE_OWNER = 'adagor320';
 const UPDATE_REPO = 'p2p-messenger';
 const UPDATE_BRANCH = 'main';
@@ -549,7 +549,7 @@ function renderVoicePanel(){
   $('voiceJoinBtn').textContent=people.length?'Join voice':'Start voice';
 }
 function applyVoiceAudio(v){
-  if(v.stream)v.stream.getAudioTracks().forEach(track=>{track.enabled=!(v.muted||v.deafened);});
+  if(v.stream)v.stream.getAudioTracks().forEach(track=>{track.enabled=!v.muted;});
   v.peers.forEach(rec=>{if(rec.audio)rec.audio.muted=!!v.deafened;});
 }
 function closeVoicePeer(v,remoteId){const rec=v&&v.peers.get(remoteId);if(!rec)return;try{rec.pc.close();}catch(e){}if(rec.audio){rec.audio.srcObject=null;rec.audio.remove();}v.peers.delete(remoteId);}
@@ -629,7 +629,7 @@ async function joinVoice(c){
   Array.from(voiceByConversation.entries()).forEach(([conversationId,other])=>{if(conversationId!==c.id&&other.joined)leaveVoice(findConversation(conversationId));});
   setVoiceStatus('Requesting microphone permission…');
   const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});
-  let v=getVoiceState(c.id);if(!v||!Object.keys(v.participants).length){v=makeVoiceState(c,makeId());voiceByConversation.set(c.id,v);}
+  let v=getVoiceState(c.id);if(!v||!Object.keys(v.participants).length){v=makeVoiceState(c,'voice-'+c.id);voiceByConversation.set(c.id,v);}
   const startingRoom=!v.participants||!Object.keys(v.participants).length;
   v.stream=stream;v.joined=true;v.muted=false;v.deafened=false;voiceParticipant(v,state.userId,getName(),false,false);applyVoiceAudio(v);
   if(startingRoom)sendVoiceBroadcast(c,{kind:'voice-room',active:true,roomId:v.roomId,participants:Object.values(v.participants).map(person=>({...person}))});
