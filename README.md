@@ -53,6 +53,13 @@ For best results, use a recent Chrome, Edge, Firefox, or Safari browser with cam
 
 The call controls now appear in a persistent lower-left dock inspired by Fluxer. Both people must use the updated app for automatic reconnect to work. The call panels use compact participant/video layouts. **Leave voice chat** ends only the voice session; **Stop showing video** turns off the camera while keeping call audio active.
 
+
+## Sidebar layout and fullscreen video
+
+Use the two sidebar controls in the top bar to collapse or reopen the conversations sidebar and the members sidebar independently. Their visibility is remembered in this browser. On narrower screens, the members panel is hidden to preserve workspace width, and the mobile navigation button opens the conversations drawer.
+
+Each participant video tile has a fullscreen control in its upper-right corner. Orbit uses the browser Fullscreen API where available and falls back to a full-window video overlay when native fullscreen is not supported. Press Escape or use the same button to leave the fallback fullscreen view.
+
 ## Updates
 
 The app checks [version.json](version.json) at startup and periodically while online. When a newer version is available, choose **Download ZIP update**. The browser opens the GitHub ZIP package because a local browser app cannot overwrite its own files.
