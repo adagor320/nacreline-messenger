@@ -610,7 +610,7 @@ async function handlePersistentSignal(c,packet){
   const fromId=String(packet.fromId||'');if(!fromId||fromId===state.userId)return;
   if(packet.kind==='presence'){
     markPresence(c,fromId,packet.fromName||packet.name||'Guest',packet.online===true);
-    if(packet.online===true){const key=c.id+'|'+fromId,now=Date.now();if(now-(presenceReplies.get(key)||0)>60000){presenceReplies.set(key,now);publishSignal(c,{kind:'presence',online:true,peerId:state.userId,name:getName(),reply:true});}if(activeId===c.id)updateConnectionStatus();await maybeStartReconnectOffer(c,{id:fromId,name:packet.fromName||packet.name||'Guest'});}
+    if(packet.online===true){const key=c.id+'|'+fromId,now=Date.now();if(packet.reply!==true&&now-(presenceReplies.get(key)||0)>60000){presenceReplies.set(key,now);publishSignal(c,{kind:'presence',online:true,peerId:state.userId,name:getName(),reply:true});}if(activeId===c.id)updateConnectionStatus();await maybeStartReconnectOffer(c,{id:fromId,name:packet.fromName||packet.name||'Guest'});}
     return;
   }
   if(packet.targetId&&packet.targetId!==state.userId)return;
