@@ -771,6 +771,7 @@ function markPresence(c,id,name,online){
     addMember(c,id,name||'Guest',true);if(c.serverId)addServerMember(c.serverId,id,name||'Guest',true);
   }else{
     presenceSeenAt.delete(key);
+    if(c.serverId)addServerMember(c.serverId,id,name||'Guest',false);
     if(c.members[id])c.members[id].online=false;
     getPeers(c.id).filter(peer=>peer.remoteId===id&&!peer.closed).forEach(peer=>{try{peer.pc.close();}catch(error){}});
     const pending=pendingReconnects.get(key);if(pending){pendingReconnects.delete(key);try{pending.pc.close();}catch(error){}}
@@ -846,7 +847,7 @@ function scanReconnectCandidates(){
   presenceSeenAt.forEach((seenAt,key)=>{
     if(!key.startsWith(c.id+'|')||now-seenAt<75*60*1000)return;
     const id=key.slice(c.id.length+1);
-    if(c.members[id]&&c.members[id].online&&!getOpenPeers(c.id).some(peer=>peer.remoteId===id)){c.members[id].online=false;presenceSeenAt.delete(key);saveState();if(activeId===c.id)renderMembers();}
+    if(c.members[id]&&c.members[id].online&&!getOpenPeers(c.id).some(peer=>peer.remoteId===id)){if(c.serverId)addServerMember(c.serverId,id,c.members[id].name,false);c.members[id].online=false;presenceSeenAt.delete(key);saveState();if(activeId===c.id)renderMembers();}
   });
   Object.values(c.members).filter(member=>member.id!==state.userId&&member.online).forEach(member=>maybeStartReconnectOffer(c,member));
 }
