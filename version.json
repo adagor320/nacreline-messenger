@@ -1,6 +1,6 @@
 {
-  "version": "2.3.0",
+  "version": "2.3.1",
   "file": "Orbit-legacy.html",
   "packageUrl": "https://github.com/adagor320/p2p-messenger/archive/refs/heads/main.zip",
-  "releaseNotes": "Fixes update version detection and adds complete ZIP updates. Adds peer-to-peer audio/video rooms and a Fluxer-inspired dark UI. Older Orbit copies can upgrade using the standalone compatibility file."
+  "releaseNotes": "Fixes remote video visibility in browsers that block autoplay with sound. Remote video now starts muted, and tapping a participant tile toggles their audio. Both participants should update to 2.3.1."
 }
