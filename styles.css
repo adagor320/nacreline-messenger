@@ -308,3 +308,31 @@ body{background:var(--bg)}
   .voice-controls button,.video-controls button{width:100%;font-size:10px;padding:9px 8px}
   #voiceLeaveBtn,#videoLeaveBtn{grid-column:1 / -1}
 }
+
+
+/* Fluxer-inspired call dock: persistent media actions in the lower-left composer area. */
+.composer-foot{gap:12px;min-height:34px;flex-wrap:wrap}
+.media-dock{display:flex;align-items:center;gap:6px;min-width:0;flex:1;flex-wrap:wrap}
+.media-dock button{min-height:28px;padding:5px 10px;border:1px solid #414a5b;border-radius:8px;font-size:10px;line-height:1.2;font-weight:800;white-space:nowrap;transition:background .15s,border-color .15s,transform .15s}
+.media-dock button:hover{transform:translateY(-1px)}
+.media-dock .dock-main{background:#303847;color:#e8ebf4}
+.media-dock .dock-main.voice{background:rgba(88,107,234,.2);border-color:rgba(111,130,244,.4);color:#e0e6ff}
+.media-dock .dock-main.video{background:#303847;color:#e5e9f1}
+.media-dock .dock-main:disabled{opacity:.4;cursor:not-allowed}
+.dock-extras{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.media-dock .dock-control{background:#252b36;color:#dce1ec;padding:5px 8px}
+.media-dock .dock-control[aria-pressed="true"]{background:rgba(88,107,234,.24);border-color:rgba(112,130,245,.55);color:#e4e8ff}
+.media-dock .dock-control.leave{background:rgba(217,78,95,.16);border-color:rgba(232,102,117,.4);color:#ffb4bc}
+.composer-hint{white-space:nowrap}
+@media(max-width:900px){
+  .composer-foot{align-items:flex-start}
+  .media-dock{flex-basis:100%;order:0}
+  .composer-hint{order:1}
+  #saveState{order:2}
+}
+@media(max-width:720px){
+  .media-dock{gap:5px}
+  .media-dock button{min-height:30px;padding:6px 8px;font-size:9px}
+  .dock-extras{gap:4px}
+  .composer-hint{font-size:9px}
+}
