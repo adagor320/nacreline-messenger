@@ -1,6 +1,6 @@
 {
-  "version": "2.3.2",
+  "version": "2.4.0",
   "file": "Orbit-legacy.html",
   "packageUrl": "https://github.com/adagor320/p2p-messenger/archive/refs/heads/main.zip",
-  "releaseNotes": "Refresh voice/video panels with compact Fluxer-inspired controls. Add a clear Leave voice chat action. Stop showing video now releases the camera and detaches the outgoing video track while keeping call audio active; show video reacquires the camera."
+  "releaseNotes": "Add automatic peer reconnection and presence over a lightweight signaling relay. Move voice/video actions into a persistent lower-left Fluxer-inspired dock with compact active-call controls. Call media remains peer-to-peer."
 }
