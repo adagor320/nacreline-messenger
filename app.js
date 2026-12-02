@@ -573,7 +573,7 @@ async function publishSignal(c,packet,keepalive){
   if(!c||!c.id)return false;
   const envelope={app:'orbit-p2p',conversationId:c.id,sentAt:Date.now(),fromId:state.userId,fromName:getName(),...packet};
   try{
-    const response=await fetch(NTFY+signalingTopic(c),{method:'POST',headers:{'Content-Type':'text/plain','Cache':'no','Firebase':'no'},body:JSON.stringify(envelope),keepalive:!!keepalive});
+    const response=await fetch(NTFY+signalingTopic(c)+'?cache=no&firebase=no',{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify(envelope),keepalive:!!keepalive});
     return response.ok;
   }catch(error){console.warn('Orbit signaling publish failed:',error);return false;}
 }
