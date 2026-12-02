@@ -573,7 +573,7 @@ async function publishSignal(c,packet,keepalive){
   if(!c||!c.id)return false;
   const envelope={app:'orbit-p2p',conversationId:c.id,sentAt:Date.now(),fromId:state.userId,fromName:getName(),...packet};
   try{
-    const response=await fetch(NTFY+signalingTopic(c),{method:'POST',headers:{'Content-Type':'text/plain','Cache':'no'},body:JSON.stringify(envelope),keepalive:!!keepalive});
+    const response=await fetch(NTFY+signalingTopic(c),{method:'POST',headers:{'Content-Type':'text/plain','Cache':'no','Firebase':'no'},body:JSON.stringify(envelope),keepalive:!!keepalive});
     return response.ok;
   }catch(error){console.warn('Orbit signaling publish failed:',error);return false;}
 }
@@ -673,7 +673,7 @@ function scanReconnectCandidates(){
   const c=findConversation(activeId);if(!c)return;
   const now=Date.now();
   presenceSeenAt.forEach((seenAt,key)=>{
-    if(!key.startsWith(c.id+'|')||now-seenAt<24*60*1000)return;
+    if(!key.startsWith(c.id+'|')||now-seenAt<75*60*1000)return;
     const id=key.slice(c.id.length+1);
     if(c.members[id]&&c.members[id].online&&!getOpenPeers(c.id).some(peer=>peer.remoteId===id)){c.members[id].online=false;presenceSeenAt.delete(key);saveState();if(activeId===c.id)renderMembers();}
   });
@@ -896,7 +896,7 @@ $('installedVersion').textContent=APP_VERSION;
 // Check once on startup, then periodically while online. Users always choose whether to download.
 setTimeout(()=>checkForUpdates(false),1800);
 setInterval(()=>{if(navigator.onLine)checkForUpdates(false);},6*60*60*1000);
-setInterval(()=>{if(document.visibilityState==='visible')signalSources.forEach((source,convId)=>{if(source&&source.readyState!==2){const c=findConversation(convId);if(c)publishSignal(c,{kind:'presence',online:true,peerId:state.userId,name:getName()});}});scanReconnectCandidates();},10*60*1000);
+setInterval(()=>{if(document.visibilityState==='visible'){const c=findConversation(activeId),source=c&&signalSources.get(c.id);if(c&&source&&source.readyState!==2)publishSignal(c,{kind:'presence',online:true,peerId:state.userId,name:getName()});}scanReconnectCandidates();},30*60*1000);
 setInterval(scanReconnectCandidates,30000);
 hydrateFromDatabase();
 if(!window.RTCPeerConnection){$('welcome').querySelector('p').textContent='This browser does not support WebRTC. Try a recent version of Chrome, Firefox, Safari, or Edge.';}
