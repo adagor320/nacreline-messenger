@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#1e1f22">
 <title>Orbit — P2P Chat</title>
-<link rel="stylesheet" href="styles.css?v=2.4.0">
+<link rel="stylesheet" href="styles.css?v=2.4.1">
 
 </head>
 <body>
@@ -34,7 +34,7 @@
     <div class="sb-call-dock">
       <div class="media-dock" id="mediaDock" aria-label="Voice and video controls">
         <button class="dock-main voice" id="voiceBtn" title="Start or join voice chat" disabled>🎙 Voice</button>
-        <button class="dock-main video" id="videoBtn" title="Start or join video chat" disabled>▣ Video</button>
+        <button class="dock-main video" id="videoBtn" title="Start or join video chat" disabled>▣ Go live</button>
         <div class="dock-extras hidden" id="voiceDockControls" aria-label="Voice controls">
           <button class="dock-control hidden" id="voiceJoinBtn" title="Join voice">Join voice</button>
           <button class="dock-control hidden" id="voiceMuteBtn" aria-pressed="false" title="Mute microphone">Mic</button>
@@ -42,7 +42,7 @@
           <button class="dock-control leave hidden" id="voiceLeaveBtn" title="Leave voice chat">Leave voice</button>
         </div>
         <div class="dock-extras hidden" id="videoDockControls" aria-label="Video controls">
-          <button class="dock-control hidden" id="videoJoinBtn" title="Join video">Join video</button>
+          <button class="dock-control hidden" id="videoJoinBtn" title="Join video">Watch stream</button>
           <button class="dock-control hidden" id="videoMuteBtn" aria-pressed="false" title="Mute microphone">Mic</button>
           <button class="dock-control hidden" id="videoCameraBtn" aria-pressed="false" title="Stop showing video">Camera</button>
           <button class="dock-control leave hidden" id="videoLeaveBtn" title="Leave video call">Leave video</button>
@@ -175,7 +175,7 @@
 </div>
 <div class="toast" id="toast" role="status"></div>
 
-<script src="app.js?v=2.4.0"></script>
+<script src="app.js?v=2.4.1"></script>
 
 </body>
 </html>
