@@ -246,3 +246,6 @@ body{background:var(--bg)}
   .video-grid{grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:7px}
   .video-tile{min-height:96px}
 }
+
+.video-tile{cursor:pointer}
+.video-tile.sound-on:after{content:"SOUND ON";position:absolute;right:8px;top:8px;padding:3px 6px;border-radius:5px;background:rgba(19,23,31,.78);color:#e7ebff;font-size:8px;font-weight:800;letter-spacing:.5px;pointer-events:none}
