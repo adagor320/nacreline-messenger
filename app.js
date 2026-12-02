@@ -9,7 +9,7 @@ const ID_KEY = 'orbit-p2p-user-id';
 const NTFY = 'https://ntfy.sh/';
 const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 // Auto-updates are read from this public GitHub repository. Bump version.json with each release.
-const APP_VERSION = '2.4.1';
+const APP_VERSION = '2.5.0';
 const UPDATE_OWNER = 'adagor320';
 const UPDATE_REPO = 'p2p-messenger';
 const UPDATE_BRANCH = 'main';
@@ -17,7 +17,9 @@ const UPDATE_CHECK_KEY = 'orbit-last-update-check';
 let availableUpdate = null;
 let dbPromise = null;
 let activeId = null;
+let activeServerId = null;
 let selectedType = 'dm';
+let seenServerRoutes = new Set();
 let peersByConversation = new Map();
 let pendingOffers = new Map();
 let activeInviteId = null;
@@ -52,10 +54,21 @@ function showModal(id){$(id).classList.add('show');const first=$(id).querySelect
 function closeModal(id){$(id).classList.remove('show');}
 function setStatus(text){$('connectionPill').textContent=text;}
 function getName(){return escName(state.name,20)||'Guest';}
-function emptyState(){let savedId='',savedName='Guest';try{savedId=localStorage.getItem(ID_KEY)||'';savedName=localStorage.getItem(NAME_KEY)||'Guest';}catch(e){}return {version:3,userId:savedId||makeId(),name:savedName,conversations:[],updatedAt:Date.now()};}
+function emptyState(){let savedId='',savedName='Guest';try{savedId=localStorage.getItem(ID_KEY)||'';savedName=localStorage.getItem(NAME_KEY)||'Guest';}catch(e){}return {version:4,userId:savedId||makeId(),name:savedName,servers:[],conversations:[],updatedAt:Date.now()};}
 let state = emptyState();
 try{localStorage.setItem(ID_KEY,state.userId);}catch(e){}
 
+function normalizeServerRecord(server){
+  if(!server||typeof server!=='object')return null;
+  const id=String(server.id||'');if(!id)return null;
+  const channels=Array.isArray(server.channels)?server.channels.slice(0,60).map(ch=>({
+    id:String(ch&&ch.id||''),
+    name:escName(ch&&ch.name,48)||'general',
+    kind:['text','voice','video'].includes(ch&&ch.kind)?ch.kind:'text',
+    createdAt:Number(ch&&ch.createdAt)||Date.now()
+  })).filter(ch=>ch.id):[];
+  return {id,name:escName(server.name,48)||'New server',ownerId:String(server.ownerId||''),transportId:String(server.transportId||channels[0]?.id||''),createdAt:Number(server.createdAt)||Date.now(),channels};
+}
 function normalizeConversation(c){
   if(!c||typeof c!=='object')return null;
   const id=String(c.id||makeId());
@@ -67,12 +80,12 @@ function normalizeConversation(c){
   const messages=Array.isArray(c.messages)?c.messages.slice(-1500).map(m=>({
     id:String(m.id||makeId()),senderId:String(m.senderId||''),name:escName(m.name,32)||'Guest',text:String(m.text||'').slice(0,4000),ts:Number(m.ts)||Date.now(),system:!!m.system
   })).filter(m=>m.system||m.text):[];
-  return {id,type,name:escName(c.name,48)||(type==='group'?'New group':'New conversation'),createdAt:Number(c.createdAt)||Date.now(),updatedAt:Number(c.updatedAt)||Date.now(),members:safeMembers,messages};
+  return {id,type,name:escName(c.name,48)||(type==='group'?'New group':'New conversation'),createdAt:Number(c.createdAt)||Date.now(),updatedAt:Number(c.updatedAt)||Date.now(),serverId:String(c.serverId||''),channelKind:['text','voice','video'].includes(c.channelKind)?c.channelKind:'text',members:safeMembers,messages};
 }
 function loadLocal(){
   try{
     const raw=localStorage.getItem(STORAGE_KEY);
-    if(raw){const parsed=JSON.parse(raw);if(parsed&&Array.isArray(parsed.conversations)){hadLocalSnapshot=true;state={version:3,userId:String(parsed.userId||state.userId),name:escName(parsed.name,20)||'Guest',conversations:[],updatedAt:Number(parsed.updatedAt)||Date.now()};state.conversations=parsed.conversations.map(normalizeConversation).filter(Boolean);}}
+    if(raw){const parsed=JSON.parse(raw);if(parsed&&Array.isArray(parsed.conversations)){hadLocalSnapshot=true;state={version:4,userId:String(parsed.userId||state.userId),name:escName(parsed.name,20)||'Guest',servers:Array.isArray(parsed.servers)?parsed.servers.map(normalizeServerRecord).filter(Boolean):[],conversations:[],updatedAt:Number(parsed.updatedAt)||Date.now()};state.conversations=parsed.conversations.map(normalizeConversation).filter(Boolean);}}
     if(!hadLocalSnapshot)state.updatedAt=0;
   }catch(e){console.warn('Could not read local chat history',e);}
   try{localStorage.setItem(ID_KEY,state.userId);localStorage.setItem(NAME_KEY,state.name);}catch(e){}
@@ -96,7 +109,7 @@ async function readDatabase(){
   const db=await openDatabase();if(!db)return null;
   return new Promise(resolve=>{try{const tx=db.transaction('snapshots','readonly');const req=tx.objectStore('snapshots').get('state');req.onsuccess=()=>resolve(req.result||null);req.onerror=()=>resolve(null);}catch(e){resolve(null);}});
 }
-function makeSnapshot(){return {version:3,userId:state.userId,name:state.name,conversations:state.conversations,updatedAt:state.updatedAt};}
+function makeSnapshot(){return {version:4,userId:state.userId,name:state.name,servers:state.servers||[],conversations:state.conversations,updatedAt:state.updatedAt};}
 function scheduleDatabaseSave(snapshot){
   clearTimeout(saveTimer);
   saveTimer=setTimeout(async()=>{const db=await openDatabase();if(!db)return;try{const tx=db.transaction('snapshots','readwrite');tx.objectStore('snapshots').put(snapshot,'state');}catch(e){console.warn('IndexedDB save failed',e);}},120);
@@ -116,7 +129,7 @@ async function hydrateFromDatabase(){
   const backup=await readDatabase();
   if(!backup||!Array.isArray(backup.conversations))return;
   if(Number(backup.updatedAt)>Number(state.updatedAt)&&!hasLocalEdits){
-    state={version:3,userId:String(backup.userId||state.userId),name:escName(backup.name,20)||'Guest',conversations:[],updatedAt:Number(backup.updatedAt)||Date.now()};
+    state={version:4,userId:String(backup.userId||state.userId),name:escName(backup.name,20)||'Guest',servers:Array.isArray(backup.servers)?backup.servers.map(normalizeServerRecord).filter(Boolean):[],conversations:[],updatedAt:Number(backup.updatedAt)||Date.now()};
     state.conversations=backup.conversations.map(normalizeConversation).filter(Boolean);
     state.conversations.forEach(c=>Object.values(c.members).forEach(m=>m.online=m.id===state.userId));
     renderAll();
@@ -131,7 +144,82 @@ window.addEventListener('pagehide',()=>{voiceByConversation.forEach((v,convId)=>
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')persistNow();});
 
 function findConversation(id){return state.conversations.find(c=>c.id===id)||null;}
-function getPeers(id){if(!peersByConversation.has(id))peersByConversation.set(id,[]);return peersByConversation.get(id);}
+function findServer(id){return (state.servers||[]).find(server=>server.id===id)||null;}
+function getTransportConversation(c){
+  if(!c)return null;
+  const server=c.serverId&&findServer(c.serverId);
+  return server&&server.transportId&&findConversation(server.transportId)||c;
+}
+function getServerManifest(server){
+  if(!server)return null;
+  return {id:server.id,name:server.name,ownerId:server.ownerId,createdAt:server.createdAt,transportId:server.transportId,channels:(server.channels||[]).map(channel=>({...channel}))};
+}
+function upsertServerManifest(raw){
+  const incoming=normalizeServerRecord(raw);if(!incoming)return null;
+  let server=findServer(incoming.id);
+  if(!server){server=incoming;state.servers.push(server);}
+  else{
+    server.name=incoming.name||server.name;server.ownerId=incoming.ownerId||server.ownerId;
+    server.createdAt=Math.min(server.createdAt||Date.now(),incoming.createdAt||Date.now());
+    const byId=new Map((server.channels||[]).map(channel=>[channel.id,channel]));
+    incoming.channels.forEach(channel=>byId.set(channel.id,channel));
+    server.channels=Array.from(byId.values()).slice(0,60);
+    server.transportId=incoming.transportId||server.transportId;
+  }
+  incoming.channels.forEach(channel=>{
+    let c=findConversation(channel.id);
+    if(!c){
+      c={id:channel.id,type:'group',name:channel.name,createdAt:channel.createdAt,updatedAt:Date.now(),serverId:server.id,channelKind:channel.kind,members:{},messages:[]};
+      c.members[state.userId]={id:state.userId,name:getName(),online:true,joinedAt:Date.now()};
+      state.conversations.push(c);
+    }else{
+      c.type='group';c.name=channel.name;c.serverId=server.id;c.channelKind=channel.kind;
+    }
+  });
+  if(!server.transportId||!findConversation(server.transportId))server.transportId=server.channels[0]?.id||incoming.channels[0]?.id||'';
+  return server;
+}
+function addServerMember(serverId,id,name,online){
+  const server=findServer(serverId);if(!server)return;
+  (server.channels||[]).forEach(channel=>{const c=findConversation(channel.id);if(c)addMember(c,id,name,online);});
+}
+function createServerChannel(server,name,kind,announce){
+  if(!server)throw new Error('Choose a server first.');
+  if((server.channels||[]).length>=60)throw new Error('A server can have up to 60 channels in this version.');
+  const channelName=escName(name,48).replace(/^#+/,'').trim()||'new-channel';
+  const channel={id:makeId(),name:channelName,kind:['text','voice','video'].includes(kind)?kind:'text',createdAt:Date.now()};
+  server.channels.push(channel);
+  const c={id:channel.id,type:'group',name:channel.name,createdAt:channel.createdAt,updatedAt:Date.now(),serverId:server.id,channelKind:channel.kind,members:{},messages:[]};
+  c.members[state.userId]={id:state.userId,name:getName(),online:true,joinedAt:Date.now()};
+  state.conversations.push(c);if(!server.transportId)server.transportId=c.id;
+  saveState();
+  if(announce)broadcast(server.transportId,{kind:'server-manifest',server:getServerManifest(server),routeId:makeId()});
+  return c;
+}
+function createServer(name){
+  const safeName=escName(name,48);if(!safeName)throw new Error('Enter a server name first.');
+  const server={id:makeId(),name:safeName,ownerId:state.userId,createdAt:Date.now(),transportId:'',channels:[]};
+  state.servers.push(server);
+  const general=createServerChannel(server,'general','text',false);
+  createServerChannel(server,'Lounge','voice',false);
+  createServerChannel(server,'Stage','video',false);
+  server.transportId=general.id;activeServerId=server.id;activeId=general.id;
+  saveState();renderSidebar();openConversation(general.id);showToast('Server created · invite people to join');
+  return server;
+}
+function createChannelFromModal(){
+  const server=findServer(activeServerId);if(!server)throw new Error('Select a server first.');
+  const c=createServerChannel(server,$('channelNameInput').value,$('channelKindInput').value,true);
+  closeModal('channelModal');$('channelNameInput').value='';activeServerId=server.id;openConversation(c.id);showToast('Channel created');
+}
+function createServerFromModal(){
+  const name=$('serverNameInput').value;createServer(name);$('serverNameInput').value='';closeModal('serverModal');
+}
+function getPeers(id){
+  const c=findConversation(id),transport=c?getTransportConversation(c):null,key=transport?transport.id:id;
+  if(!peersByConversation.has(key))peersByConversation.set(key,[]);
+  return peersByConversation.get(key);
+}
 function getOpenPeers(id){return getPeers(id).filter(p=>p.dc&&p.dc.readyState==='open');}
 function sortConversations(){return state.conversations.slice().sort((a,b)=>b.updatedAt-a.updatedAt);}
 function lastMessage(c){return c.messages.length?c.messages[c.messages.length-1]:null;}
