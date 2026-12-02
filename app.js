@@ -215,6 +215,7 @@ function upsertServerManifest(raw){
 function addServerMember(serverId,id,name,online){
   const server=findServer(serverId);if(!server)return;
   (server.channels||[]).forEach(channel=>{const c=findConversation(channel.id);if(c)addMember(c,id,name,online);});
+  if(server.ownerId===state.userId&&id!==state.userId&&!server.roles[id]){server.roles[id]='member';server.masterUpdatedAt=Date.now();saveState();broadcast(server.transportId,{kind:'server-sync',server:getServerManifest(server),ownerId:state.userId});}
 }
 function createServerChannel(server,name,kind,announce){
   if(!server)throw new Error('Choose a server first.');
@@ -242,6 +243,7 @@ function createServer(name){
 }
 function createChannelFromModal(){
   const server=findServer(activeServerId);if(!server)throw new Error('Select a server first.');
+  if(!canManageServer(server,state.userId))throw new Error('Only the owner or an admin can create channels.');
   const c=createServerChannel(server,$('channelNameInput').value,$('channelKindInput').value,true);
   closeModal('channelModal');$('channelNameInput').value='';activeServerId=server.id;openConversation(c.id);showToast('Channel created');
 }
@@ -271,7 +273,7 @@ function renderSidebar(){
   const server=findServer(activeServerId);
   $('sidebarTitle').textContent=server?server.name:'Messages';
   $('quickActions').classList.toggle('hidden',!!server);
-  $('addChannelBtn').classList.toggle('hidden',!server);
+  $('addChannelBtn').classList.toggle('hidden',!server||!canManageServer(server,state.userId));
   $('navSectionTitle').textContent=server?'CHANNELS':'DIRECT MESSAGES & GROUPS';
   let cs=server?(server.channels||[]).map(ch=>findConversation(ch.id)).filter(Boolean):sortConversations().filter(c=>!c.serverId);
   if(query)cs=cs.filter(c=>(c.name+' '+preview(c)).toLowerCase().includes(query));
@@ -300,7 +302,7 @@ function openConversation(id){
 }
 function renderAll(){updateIdentity();renderSidebar();if(activeId&&findConversation(activeId))openConversation(activeId);else if(state.servers&&state.servers.length&&state.servers[0].channels.length){openConversation(state.servers[0].channels[0].id);}else if(state.conversations.length){openConversation(sortConversations()[0].id);}else{$('welcome').classList.remove('hidden');$('chatView').style.display='none';$('inviteBtn').disabled=true;setStatus('Not connected');}}
 function addSystemMessage(c,text){const msg={id:makeId(),senderId:'',name:'System',text,ts:Date.now(),system:true};c.messages.push(msg);c.updatedAt=Date.now();if(c.messages.length>1500)c.messages=c.messages.slice(-1500);saveState();if(activeId===c.id)renderMessages();renderSidebar();}
-function deleteMessage(c,messageId,remoteIssuer){if(!c)return;const message=c.messages.find(item=>item.id===messageId);if(!message)return;const server=c.serverId?findServer(c.serverId):null;if(message.senderId!==state.userId&&!(server&&canModerateServer(server,remoteIssuer||state.userId)))return;c.messages=c.messages.filter(item=>item.id!==messageId);saveState();if(activeId===c.id)renderMessages();renderSidebar();}
+function deleteMessage(c,messageId,remoteIssuer){if(!c)return;const message=c.messages.find(item=>item.id===messageId);if(!message)return;const server=c.serverId?findServer(c.serverId):null;const issuer=remoteIssuer||state.userId;if(message.senderId!==state.userId&&message.senderId!==issuer&&!(server&&canModerateServer(server,issuer)))return;c.messages=c.messages.filter(item=>item.id!==messageId);saveState();if(activeId===c.id)renderMessages();renderSidebar();}
 function downloadAttachment(meta){getAttachmentBlob(meta.id).then(blob=>{if(!blob){showToast('This attachment is not stored on this device yet. Ask the sender to come online.');return;}const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=meta.name||'attachment';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);}).catch(error=>showToast(error.message||'Could not download attachment'));}
 function renderMessages(){
   const c=findConversation(activeId);if(!c)return;const log=$('log');const wasNearBottom=log.scrollHeight-log.scrollTop-log.clientHeight<100;log.textContent='';let lastDate='';
@@ -327,7 +329,7 @@ function renderMembers(){
   const online=members.filter(m=>m.id===state.userId||m.online),offline=members.filter(m=>m.id!==state.userId&&!m.online);
   function addSection(label,items){if(!items.length)return;const h=document.createElement('div');h.className='member-section';h.textContent=label+' — '+items.length;list.appendChild(h);items.forEach(m=>{const row=document.createElement('div');row.className='member';const av=document.createElement('div');av.className='member-avatar'+((m.id===state.userId||m.online)?' online':'');av.textContent=initials(m.name);const names=document.createElement('div');names.style.minWidth='0';const n=document.createElement('div');n.className='member-name';n.textContent=m.id===state.userId?getName()+' (you)':m.name;const role=server?roleOf(server,m.id):'';const st=document.createElement('div');st.className='member-state';st.textContent=(m.id===state.userId?'This device':m.online?'Connected':'Offline')+(role?' · '+role:'');names.append(n,st);row.append(av,names);
     if(server&&server.ownerId===state.userId&&m.id!==server.ownerId){const select=document.createElement('select');select.className='member-role-select';['admin','moderator','member'].forEach(value=>{const option=document.createElement('option');option.value=value;option.textContent=value;option.selected=role===value;select.appendChild(option);});select.onchange=()=>{try{setServerRole(server,m.id,select.value);}catch(error){showToast(error.message);renderMembers();}};row.appendChild(select);}
-    else if(server&&canModerateServer(server,state.userId)&&m.id!==server.ownerId&&m.id!==state.userId){const kick=document.createElement('button');kick.className='member-moderate';kick.textContent='Kick';kick.onclick=()=>{if(confirm('Remove this member from the server?'))try{moderateServerMember(server,m.id,'kick');}catch(error){showToast(error.message);}};row.appendChild(kick);if(server.ownerId===state.userId){const ban=document.createElement('button');ban.className='member-moderate danger';ban.textContent='Ban';ban.onclick=()=>{if(confirm('Ban this member from the server?'))try{moderateServerMember(server,m.id,'ban');}catch(error){showToast(error.message);}};row.appendChild(ban);}}
+    if(server&&canModerateServer(server,state.userId)&&m.id!==server.ownerId&&m.id!==state.userId){const kick=document.createElement('button');kick.className='member-moderate';kick.textContent='Kick';kick.onclick=()=>{if(confirm('Remove this member from the server?'))try{moderateServerMember(server,m.id,'kick');}catch(error){showToast(error.message);}};row.appendChild(kick);if(server.ownerId===state.userId){const ban=document.createElement('button');ban.className='member-moderate danger';ban.textContent='Ban';ban.onclick=()=>{if(confirm('Ban this member from the server?'))try{moderateServerMember(server,m.id,'ban');}catch(error){showToast(error.message);}};row.appendChild(ban);}}
     list.appendChild(row);});}
   addSection('ONLINE',online);addSection('OFFLINE',offline);
   if(!members.length){const e=document.createElement('div');e.className='empty-list';e.textContent='No members yet.';list.appendChild(e);}
@@ -901,17 +903,17 @@ function handleAttachmentPacket(c,peer,packet){
   const key=c.id+'|'+fileId;
   if(packet.kind==='attachment-start'){
     const meta=packet.attachment||{};const chunkCount=Number(meta.chunks)||0,size=Number(meta.size)||0;
-    if(size<0||size>MAX_ATTACHMENT_BYTES||chunkCount<0||chunkCount>Math.ceil(MAX_ATTACHMENT_BYTES/ATTACHMENT_CHUNK_BYTES)+1)return true;
+    if(size<0||size>MAX_ATTACHMENT_BYTES||chunkCount!==Math.ceil(size/ATTACHMENT_CHUNK_BYTES)||chunkCount>Math.ceil(MAX_ATTACHMENT_BYTES/ATTACHMENT_CHUNK_BYTES)+1)return true;
     incomingAttachments.set(key,{meta:{id:fileId,name:escName(meta.name,120)||'attachment',type:String(meta.type||'application/octet-stream'),size},chunks:new Array(chunkCount),received:new Set()});return true;
   }
   const transfer=incomingAttachments.get(key);if(!transfer)return true;
   if(packet.kind==='attachment-chunk'){
-    const index=Number(packet.index);if(!Number.isInteger(index)||index<0||index>=transfer.chunks.length||typeof packet.data!=='string')return true;
+    const index=Number(packet.index);if(!Number.isInteger(index)||index<0||index>=transfer.chunks.length||typeof packet.data!=='string'||packet.data.length>20000)return true;
     try{const binary=atob(packet.data),bytes=new Uint8Array(binary.length);for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);if(!transfer.received.has(index)){transfer.received.add(index);transfer.chunks[index]=bytes;}}catch(e){console.warn('Invalid attachment chunk',e);}return true;
   }
   if(packet.kind==='attachment-end'){
     incomingAttachments.delete(key);if(transfer.received.size!==transfer.chunks.length){showToast('An attachment transfer was incomplete. Ask the sender to retry.');return true;}
-    const blob=new Blob(transfer.chunks,{type:transfer.meta.type});storeAttachmentBlob(fileId,blob).then(()=>{if(activeId===c.id)renderMessages();showToast('Received attachment: '+transfer.meta.name);}).catch(error=>showToast(error.message||'Could not save received attachment'));return true;
+    const blob=new Blob(transfer.chunks,{type:transfer.meta.type});if(blob.size!==transfer.meta.size){showToast('Attachment size did not match; please ask the sender to retry.');return true;}storeAttachmentBlob(fileId,blob).then(()=>{if(activeId===c.id)renderMessages();showToast('Received attachment: '+transfer.meta.name);}).catch(error=>showToast(error.message||'Could not save received attachment'));return true;
   }
   return true;
 }
@@ -1099,9 +1101,9 @@ async function startServerJoinListener(server){
       const current=findServer(server.id),transport=current&&findConversation(current.transportId);if(!current||current.ownerId!==state.userId||!transport)return;
       try{
         const offer=await makeInvite(transport);
-        const posted=await fetch(NTFY+topic(current.joinCode,'offer-'+requestId),{method:'POST',headers:{'Content-Type':'text/plain'},body:offer});
-        if(!posted.ok)throw new Error('Could not publish a fresh server invite.');
         const answerSource=new EventSource(NTFY+topic(current.joinCode,'answer-'+requestId)+'/sse');serverAnswerSources.set(requestId,answerSource);
+        const posted=await fetch(NTFY+topic(current.joinCode,'offer-'+requestId),{method:'POST',headers:{'Content-Type':'text/plain'},body:offer});
+        if(!posted.ok){answerSource.close();serverAnswerSources.delete(requestId);throw new Error('Could not publish a fresh server invite.');}
         answerSource.onmessage=async answerEvent=>{
           let value='';try{const envelope=JSON.parse(answerEvent.data);value=String(envelope.message||'');}catch(e){return;}
           if(!value)return;answerSource.close();serverAnswerSources.delete(requestId);
@@ -1154,8 +1156,12 @@ async function sendAttachmentToPeer(peer,c,message,meta){const blob=await getAtt
 async function syncAttachments(peer,c){for(const message of (c.messages||[]).slice(-30)){for(const file of message.attachments||[]){try{await sendAttachmentToPeer(peer,c,message,file);}catch(error){console.warn('Could not sync attachment',file.name,error);}}}}
 function resizeComposer(){const t=$('messageInput');t.style.height='auto';t.style.height=Math.min(t.scrollHeight,140)+'px';}
 async function copyText(text){try{await navigator.clipboard.writeText(text);showToast('Copied to clipboard');}catch(e){const ta=document.createElement('textarea');ta.value=text;document.body.appendChild(ta);ta.select();try{document.execCommand('copy');showToast('Copied to clipboard');}catch(x){showToast('Copy failed — select the code manually');}ta.remove();}}
-function exportBackup(){const blob=new Blob([JSON.stringify(makeSnapshot(),null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='orbit-chat-backup-'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);showToast('Backup exported');}
-function importBackup(file){return new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>{try{const data=JSON.parse(r.result);if(!data||!Array.isArray(data.conversations))throw new Error('That file is not an Orbit chat backup.');if(Array.isArray(data.servers))data.servers.map(normalizeServerRecord).filter(Boolean).forEach(server=>upsertServerManifest(server));const incoming=data.conversations.map(normalizeConversation).filter(Boolean);const byId=new Map(state.conversations.map(c=>[c.id,c]));incoming.forEach(c=>{const old=byId.get(c.id);if(!old)byId.set(c.id,c);else{const known=new Set(old.messages.map(m=>m.id));c.messages.forEach(m=>{if(!known.has(m.id))old.messages.push(m);});old.messages=old.messages.slice(-1500);Object.assign(old.members,c.members);old.updatedAt=Math.max(old.updatedAt,c.updatedAt);}});state.conversations=Array.from(byId.values());saveState();renderAll();resolve();}catch(e){reject(e);}};r.onerror=()=>reject(new Error('Could not read that file.'));r.readAsText(file);});}
+async function exportBackup(){
+  const backup=makeSnapshot();backup.attachmentFiles=[];const seen=new Set();let total=0,skipped=0;
+  for(const conversation of state.conversations){for(const message of conversation.messages||[]){for(const file of message.attachments||[]){if(seen.has(file.id))continue;seen.add(file.id);try{const blob=await getAttachmentBlob(file.id);if(!blob){skipped++;continue;}if(total+blob.size>18*1024*1024){skipped++;continue;}backup.attachmentFiles.push({id:file.id,dataUrl:await blobToDataUrl(blob)});total+=blob.size;}catch(error){skipped++;}}}}
+  const blob=new Blob([JSON.stringify(backup,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='orbit-chat-backup-'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);showToast(skipped?'Backup exported · '+skipped+' attachment(s) omitted':'Backup exported with local attachments');
+}
+function importBackup(file){return new Promise((resolve,reject)=>{const r=new FileReader();r.onload=async()=>{try{const data=JSON.parse(r.result);if(!data||!Array.isArray(data.conversations))throw new Error('That file is not an Orbit chat backup.');if(Array.isArray(data.servers))data.servers.map(normalizeServerRecord).filter(Boolean).forEach(server=>upsertServerManifest(server));const incoming=data.conversations.map(normalizeConversation).filter(Boolean);const byId=new Map(state.conversations.map(c=>[c.id,c]));incoming.forEach(c=>{const old=byId.get(c.id);if(!old)byId.set(c.id,c);else{const known=new Set(old.messages.map(m=>m.id));c.messages.forEach(m=>{if(!known.has(m.id))old.messages.push(m);});old.messages=old.messages.slice(-1500);Object.assign(old.members,c.members);old.updatedAt=Math.max(old.updatedAt,c.updatedAt);}});state.conversations=Array.from(byId.values());state.settings=normalizeSettings(data.settings||state.settings);let restored=0,failed=0;for(const fileEntry of Array.isArray(data.attachmentFiles)?data.attachmentFiles:[]){try{if(fileEntry&&fileEntry.id&&fileEntry.dataUrl){await storeAttachmentBlob(String(fileEntry.id),dataUrlToBlob(fileEntry.dataUrl));restored++;}}catch(error){failed++;}}saveState();applySettings();renderAll();resolve({restored,failed});}catch(e){reject(e);}};r.onerror=()=>reject(new Error('Could not read that file.'));r.readAsText(file);});}
 function showCreate(type){selectedType=type||'dm';document.querySelectorAll('.type-option').forEach(b=>b.classList.toggle('active',b.dataset.type===selectedType));updateCreateLabel();$('createName').value='';showModal('createModal');}
 function showServerModal(){$('serverNameInput').value='';showModal('serverModal');}
 function showChannelModal(){
@@ -1256,7 +1262,7 @@ $('checkUpdateBtn').onclick=()=>checkForUpdates(true);$('settingsCheckUpdateBtn'
 $('renameBtn').onclick=()=>{updateIdentity();loadSettingsFields();showModal('settingsModal');$('profileName').focus();};
 $('saveProfileBtn').onclick=()=>{state.name=escName($('profileName').value,20)||'Guest';Object.values(state.conversations).forEach(()=>{});state.conversations.forEach(c=>{if(c.members[state.userId])c.members[state.userId].name=state.name;});try{localStorage.setItem(NAME_KEY,state.name);}catch(e){}saveState();updateIdentity();renderMembers();closeModal('settingsModal');showToast('Display name saved');};
 $('backupBtn').onclick=exportBackup;$('settingsExportBtn').onclick=exportBackup;$('settingsImportBtn').onclick=()=>$('backupFile').click();
-$('backupFile').onchange=async()=>{const file=$('backupFile').files[0];if(!file)return;try{await importBackup(file);closeModal('settingsModal');showToast('Backup imported');}catch(e){showToast(e.message||'Import failed');}finally{$('backupFile').value='';}};
+$('backupFile').onchange=async()=>{const file=$('backupFile').files[0];if(!file)return;try{const result=await importBackup(file);closeModal('settingsModal');showToast('Backup imported'+(result&&result.restored?' · '+result.restored+' attachment(s) restored':'')+(result&&result.failed?' · '+result.failed+' file(s) could not be restored':''));}catch(e){showToast(e.message||'Import failed');}finally{$('backupFile').value='';}};
 $('clearHistoryBtn').onclick=()=>{if(!confirm('Delete all conversations saved in this browser? This cannot be undone. Export a backup first if you need one.'))return;state.conversations=[];activeId=null;voiceByConversation.forEach(v=>closeVoiceState(v,true));voiceByConversation.clear();videoByConversation.forEach(v=>closeVideoState(v,true));videoByConversation.clear();peersByConversation.forEach(arr=>arr.forEach(p=>{try{p.pc.close();}catch(e){}}));peersByConversation.clear();pendingOffers.forEach(p=>{try{p.pc.close();}catch(e){}});pendingOffers.clear();saveState();renderAll();closeModal('settingsModal');showToast('Local chat history cleared');};
 $('mobileNav').onclick=()=>$('sidebar').classList.toggle('mobile-open');
 document.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',()=>closeModal(b.dataset.close)));
