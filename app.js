@@ -9,7 +9,7 @@ const ID_KEY = 'orbit-p2p-user-id';
 const NTFY = 'https://ntfy.sh/';
 const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 // Auto-updates are read from this public GitHub repository. Bump version.json with each release.
-const APP_VERSION = '2.1.1';
+const APP_VERSION = '2.3.0';
 const UPDATE_OWNER = 'adagor320';
 const UPDATE_REPO = 'p2p-messenger';
 const UPDATE_BRANCH = 'main';
@@ -26,6 +26,9 @@ let seenRoutes = new Set();
 let voiceByConversation = new Map();
 let seenVoiceRoutes = new Set();
 let seenVoiceSignals = new Set();
+let videoByConversation = new Map();
+let seenVideoRoutes = new Set();
+let seenVideoSignals = new Set();
 let toastTimer = null;
 let saveTimer = null;
 let hasLocalEdits = false;
@@ -117,7 +120,7 @@ function persistNow(){
 }
 window.addEventListener('beforeunload',persistNow);
 window.addEventListener('pagehide',persistNow);
-window.addEventListener('pagehide',()=>{voiceByConversation.forEach((v,convId)=>{if(v.joined){const c=findConversation(convId);if(c)sendVoiceBroadcast(c,{kind:'voice-presence',roomId:v.roomId,peerId:state.userId,name:getName(),joined:false});}closeVoiceState(v,true);});voiceByConversation.clear();});
+window.addEventListener('pagehide',()=>{voiceByConversation.forEach((v,convId)=>{if(v.joined){const c=findConversation(convId);if(c)sendVoiceBroadcast(c,{kind:'voice-presence',roomId:v.roomId,peerId:state.userId,name:getName(),joined:false});}closeVoiceState(v,true);});voiceByConversation.clear();videoByConversation.forEach((v,convId)=>{if(v.joined){const c=findConversation(convId);if(c)sendVideoBroadcast(c,{kind:'video-presence',roomId:v.roomId,peerId:state.userId,name:getName(),joined:false});}closeVideoState(v,true);});videoByConversation.clear();});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')persistNow();});
 
 function findConversation(id){return state.conversations.find(c=>c.id===id)||null;}
@@ -147,7 +150,7 @@ function openConversation(id){
   $('welcome').classList.add('hidden');$('chatView').style.display='flex';$('inviteBtn').disabled=false;
   $('headerAvatar').textContent=c.type==='group'?'♧':initials(c.name);$('headerAvatar').className='chat-avatar'+(c.type==='group'?' group':'');
   $('headerEyebrow').textContent=c.type==='group'?'GROUP CHAT':'DIRECT MESSAGE';$('chatTitle').textContent=c.name;
-  renderSidebar();renderMessages();renderMembers();renderVoicePanel();updateConnectionStatus();$('messageInput').placeholder='Message '+c.name+'…';
+  renderSidebar();renderMessages();renderMembers();renderVoicePanel();renderVideoPanel();updateConnectionStatus();$('messageInput').placeholder='Message '+c.name+'…';
   setTimeout(()=>$('messageInput').focus(),20);
 }
 function renderAll(){updateIdentity();renderSidebar();if(activeId&&findConversation(activeId))openConversation(activeId);else if(state.conversations.length){openConversation(sortConversations()[0].id);}else{$('welcome').classList.remove('hidden');$('chatView').style.display='none';$('inviteBtn').disabled=true;setStatus('Not connected');}}
@@ -320,9 +323,217 @@ function leaveVoice(c){
 }
 function toggleVoiceMute(){const c=findConversation(activeId),v=c&&getVoiceState(c.id);if(!v||!v.joined)return;v.muted=!v.muted;applyVoiceAudio(v);voiceParticipant(v,state.userId,getName(),v.muted,v.deafened);sendVoiceBroadcast(c,{kind:'voice-state',roomId:v.roomId,peerId:state.userId,muted:v.muted,deafened:v.deafened});renderVoicePanel();}
 function toggleVoiceDeafen(){const c=findConversation(activeId),v=c&&getVoiceState(c.id);if(!v||!v.joined)return;v.deafened=!v.deafened;applyVoiceAudio(v);voiceParticipant(v,state.userId,getName(),v.muted,v.deafened);sendVoiceBroadcast(c,{kind:'voice-state',roomId:v.roomId,peerId:state.userId,muted:v.muted,deafened:v.deafened});renderVoicePanel();}
+
+function makeVideoState(c,roomId){return {conversationId:c.id,roomId:roomId||'video-'+c.id,joined:false,stream:null,muted:false,cameraOff:false,participants:{},peers:new Map(),tiles:new Map()};}
+function getVideoState(convId){return videoByConversation.get(convId)||null;}
+function videoParticipant(v,id,name,muted,cameraOff){
+  if(!id)return null;const old=v.participants[id]||{};
+  v.participants[id]={id:String(id),name:escName(name||old.name||'Guest',32)||'Guest',muted:muted===undefined?!!old.muted:!!muted,cameraOff:cameraOff===undefined?!!old.cameraOff:!!cameraOff};
+  return v.participants[id];
+}
+function markVideoRoute(c,packet){const key=c.id+'|'+String(packet.routeId||'');if(!packet.routeId||seenVideoRoutes.has(key))return false;seenVideoRoutes.add(key);return true;}
+function sendVideoBroadcast(c,packet){const out={...packet,routeId:packet.routeId||makeId()};seenVideoRoutes.add(c.id+'|'+out.routeId);broadcast(c.id,out);}
+function sendVideoTargeted(c,packet){const out={...packet,signalId:packet.signalId||makeId()};seenVideoSignals.add(c.id+'|'+out.signalId);broadcast(c.id,out);}
+function ensureVideoTile(v,id,name,local){
+  let tile=v.tiles.get(id);
+  if(!tile){
+    tile=document.createElement('div');tile.className='video-tile';
+    const video=document.createElement('video');video.autoplay=true;video.playsInline=true;video.muted=!!local;video.setAttribute('aria-label',(local?'Your camera':'Video from '+(name||'participant')));
+    const placeholder=document.createElement('div');placeholder.className='video-placeholder';placeholder.textContent=initials(name);
+    const label=document.createElement('div');label.className='video-name';
+    tile.append(video,placeholder,label);v.tiles.set(id,tile);
+  }
+  const label=tile.querySelector('.video-name');if(label)label.textContent=local?'You':(name||'Guest');
+  const video=tile.querySelector('video');
+  if(local&&video&&v.stream&&video.srcObject!==v.stream){video.srcObject=v.stream;video.play().catch(()=>{});tile.classList.add('has-video');}
+  const off=local?v.cameraOff:!!(v.participants[id]&&v.participants[id].cameraOff);
+  tile.classList.toggle('camera-off',off);
+  return tile;
+}
+function renderVideoPanel(){
+  const c=findConversation(activeId),v=c?getVideoState(c.id):null,button=$('videoBtn');
+  button.disabled=!c;
+  if(!c||!v){button.textContent='▣ Video';$('videoPanel').classList.add('hidden');return;}
+  const people=Object.values(v.participants||{});
+  const visible=v.joined||people.length>0;
+  $('videoPanel').classList.toggle('hidden',!visible);
+  button.textContent=v.joined?'▣ In video':people.length?'Join video':'▣ Video';
+  $('videoTitle').textContent=c.name+' · Video';
+  $('videoStatus').textContent=v.joined?('You are on camera · '+people.length+' '+(people.length===1?'other participant':'other participants')):people.length?(people.length+' '+(people.length===1?'person is':'people are')+' in video · join to watch'):'Video room is available';
+  const grid=$('videoGrid');grid.textContent='';
+  if(v.joined)grid.appendChild(ensureVideoTile(v,state.userId,getName(),true));
+  people.filter(person=>person.id!==state.userId).sort((a,b)=>a.name.localeCompare(b.name)).forEach(person=>grid.appendChild(ensureVideoTile(v,person.id,person.name,false)));
+  $('videoJoinBtn').classList.toggle('hidden',v.joined);
+  $('videoMuteBtn').classList.toggle('hidden',!v.joined);
+  $('videoCameraBtn').classList.toggle('hidden',!v.joined);
+  $('videoLeaveBtn').classList.toggle('hidden',!v.joined);
+  $('videoMuteBtn').textContent=v.muted?'Unmute mic':'Mute mic';
+  $('videoCameraBtn').textContent=v.cameraOff?'Turn camera on':'Turn camera off';
+  $('videoMuteBtn').setAttribute('aria-pressed',String(v.muted));
+  $('videoCameraBtn').setAttribute('aria-pressed',String(v.cameraOff));
+  $('videoJoinBtn').textContent=people.length?'Join video':'Start video';
+}
+function setVideoStatus(message){$('videoStatus').textContent=message;}
+function applyVideoMediaState(v){
+  if(v.stream){v.stream.getAudioTracks().forEach(track=>{track.enabled=!v.muted;});v.stream.getVideoTracks().forEach(track=>{track.enabled=!v.cameraOff;});}
+  const tile=v.tiles.get(state.userId);if(tile)tile.classList.toggle('camera-off',!!v.cameraOff);
+}
+function closeVideoPeer(v,remoteId){
+  const rec=v&&v.peers.get(remoteId);if(!rec)return;
+  try{rec.pc.close();}catch(e){}
+  if(rec.video){rec.video.srcObject=null;}
+  if(rec.tile)rec.tile.remove();
+  v.tiles.delete(remoteId);v.peers.delete(remoteId);
+}
+function closeVideoState(v,stopTracks){
+  if(!v)return;
+  Array.from(v.peers.keys()).forEach(id=>closeVideoPeer(v,id));
+  if(stopTracks&&v.stream)v.stream.getTracks().forEach(track=>{try{track.stop();}catch(e){}});
+  v.stream=null;v.joined=false;
+  const local=v.tiles.get(state.userId);if(local){const video=local.querySelector('video');if(video)video.srcObject=null;local.remove();v.tiles.delete(state.userId);}
+}
+function createVideoPeerRecord(c,v,remoteId,remoteName){
+  const pc=new RTCPeerConnection(getRtcConfig());
+  const tile=ensureVideoTile(v,remoteId,remoteName,false),video=tile.querySelector('video');
+  const rec={pc,tile,video,remoteName:remoteName||'Guest'};v.peers.set(remoteId,rec);
+  if(v.stream)v.stream.getTracks().forEach(track=>pc.addTrack(track,v.stream));
+  pc.ontrack=e=>{
+    const stream=e.streams&&e.streams[0]?e.streams[0]:new MediaStream([e.track]);
+    video.srcObject=stream;tile.classList.add('has-video');
+    video.play().catch(()=>{if(activeId===c.id)setVideoStatus('Incoming media is ready. Tap the video to enable playback if needed.');});
+  };
+  tile.onclick=()=>{if(video&&video.srcObject)video.play().catch(()=>{});};
+  pc.onconnectionstatechange=()=>{
+    if(pc.connectionState==='failed'){closeVideoPeer(v,remoteId);if(activeId===c.id){setVideoStatus('Video connection to '+rec.remoteName+' failed.');renderVideoPanel();}}
+  };
+  return rec;
+}
+function maybeStartVideoPeer(c,v,remote){
+  if(!v||!v.joined||!remote||!remote.id||remote.id===state.userId||v.peers.has(remote.id))return;
+  if(String(state.userId).localeCompare(String(remote.id))>0)return;
+  createVideoOffer(c,v,remote).catch(error=>{console.warn('Could not start video connection',error);if(activeId===c.id)setVideoStatus('Could not connect to '+remote.name+'. Check the network and try again.');});
+}
+async function createVideoOffer(c,v,remote){
+  if(!v.joined||v.roomId!==getVideoState(c.id)?.roomId||v.peers.has(remote.id))return;
+  const rec=createVideoPeerRecord(c,v,remote.id,remote.name);
+  const offer=await rec.pc.createOffer();await rec.pc.setLocalDescription(offer);await gatherCandidates(rec.pc);
+  sendVideoTargeted(c,{kind:'video-signal',targetId:remote.id,fromId:state.userId,fromName:getName(),roomId:v.roomId,description:{type:rec.pc.localDescription.type,sdp:rec.pc.localDescription.sdp}});
+}
+async function receiveVideoSignal(c,packet){
+  const v=getVideoState(c.id);if(!v||!v.joined||v.roomId!==packet.roomId||!packet.fromId||!packet.description)return;
+  if(packet.description.type==='offer'){
+    const existing=v.peers.get(packet.fromId);
+    if(existing){if(existing.pc.remoteDescription)return;closeVideoPeer(v,packet.fromId);}
+    const rec=createVideoPeerRecord(c,v,packet.fromId,packet.fromName||'Guest');
+    await rec.pc.setRemoteDescription(packet.description);
+    const answer=await rec.pc.createAnswer();await rec.pc.setLocalDescription(answer);await gatherCandidates(rec.pc);
+    sendVideoTargeted(c,{kind:'video-signal',targetId:packet.fromId,fromId:state.userId,fromName:getName(),roomId:v.roomId,description:{type:rec.pc.localDescription.type,sdp:rec.pc.localDescription.sdp}});
+  }else if(packet.description.type==='answer'){
+    const rec=v.peers.get(packet.fromId);
+    if(rec&&rec.pc.signalingState==='have-local-offer')await rec.pc.setRemoteDescription(packet.description);
+  }
+}
+function handleVideoPacket(c,peer,packet){
+  const kind=packet.kind;
+  if(kind==='video-signal'||kind==='video-roster'){
+    const key=c.id+'|'+String(packet.signalId||'');if(!packet.signalId||seenVideoSignals.has(key))return;seenVideoSignals.add(key);
+    if(packet.targetId!==state.userId){broadcast(c.id,packet,peer);return;}
+    if(kind==='video-signal'){receiveVideoSignal(c,packet).catch(error=>{console.warn('Video signaling failed',error);if(activeId===c.id)setVideoStatus('Could not establish video connection. '+(error.message||''));});return;}
+    const v=getVideoState(c.id);if(!v||!v.joined||v.roomId!==packet.roomId)return;
+    (Array.isArray(packet.participants)?packet.participants:[]).forEach(person=>{if(person&&person.id!==state.userId){videoParticipant(v,person.id,person.name,person.muted,person.cameraOff);maybeStartVideoPeer(c,v,v.participants[person.id]);}});
+    if(activeId===c.id)renderVideoPanel();return;
+  }
+  if(kind==='video-room'){
+    if(!markVideoRoute(c,packet))return;
+    if(packet.active){
+      let v=getVideoState(c.id);
+      if(!v||(!v.joined&&v.roomId!==packet.roomId)){if(v)closeVideoState(v,true);v=makeVideoState(c,packet.roomId);videoByConversation.set(c.id,v);}
+      if(v&&v.roomId===packet.roomId)(packet.participants||[]).forEach(person=>{if(person&&person.id!==state.userId)videoParticipant(v,person.id,person.name,person.muted,person.cameraOff);});
+      if(activeId===c.id)renderVideoPanel();
+    }
+    broadcast(c.id,packet,peer);return;
+  }
+  if(kind==='video-presence'){
+    if(!markVideoRoute(c,packet))return;
+    let v=getVideoState(c.id);
+    if(!v||v.roomId!==packet.roomId){
+      if(packet.joined){v=makeVideoState(c,packet.roomId);videoByConversation.set(c.id,v);}
+      else{broadcast(c.id,packet,peer);return;}
+    }
+    const id=String(packet.peerId||'');
+    if(id&&id!==state.userId){
+      if(packet.joined){
+        videoParticipant(v,id,packet.name,packet.muted,packet.cameraOff);
+        if(c.members[id]){c.members[id].online=true;c.members[id].name=escName(packet.name,32)||c.members[id].name;}
+        if(v.joined)maybeStartVideoPeer(c,v,v.participants[id]);
+      }else{delete v.participants[id];closeVideoPeer(v,id);}
+    }
+    if(!Object.keys(v.participants).length&&!v.joined)videoByConversation.delete(c.id);
+    if(activeId===c.id)renderVideoPanel();broadcast(c.id,packet,peer);return;
+  }
+  if(kind==='video-state'){
+    if(!markVideoRoute(c,packet))return;
+    const v=getVideoState(c.id),person=v&&v.roomId===packet.roomId?v.participants[String(packet.peerId||'')]:null;
+    if(person){
+      person.muted=!!packet.muted;person.cameraOff=!!packet.cameraOff;
+      const tile=v.tiles.get(person.id);if(tile)tile.classList.toggle('camera-off',person.cameraOff);
+      if(activeId===c.id)renderVideoPanel();
+    }
+    broadcast(c.id,packet,peer);return;
+  }
+  if(kind==='video-roster-request'){
+    if(!markVideoRoute(c,packet))return;
+    const v=getVideoState(c.id);
+    if(v&&v.joined&&v.roomId===packet.roomId){
+      const participants=Object.values(v.participants).map(person=>({...person}));
+      sendVideoTargeted(c,{kind:'video-roster',targetId:String(packet.fromId||''),roomId:v.roomId,participants});
+    }
+    broadcast(c.id,packet,peer);return;
+  }
+}
+async function joinVideo(c){
+  if(!c)throw new Error('Open a conversation before starting video.');
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('Camera and microphone access is unavailable here. Try a recent browser and open Orbit from a secure context or supported local file.');
+  const old=getVideoState(c.id);if(old&&old.joined){if(activeId===c.id)renderVideoPanel();return;}
+  Array.from(videoByConversation.entries()).forEach(([conversationId,other])=>{if(conversationId!==c.id&&other.joined)leaveVideo(findConversation(conversationId));});
+  setVideoStatus('Requesting camera and microphone permission…');
+  const stream=await navigator.mediaDevices.getUserMedia({
+    audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},
+    video:{facingMode:'user',width:{ideal:1280,max:1920},height:{ideal:720,max:1080},frameRate:{ideal:24,max:30}}
+  });
+  let v=getVideoState(c.id);
+  if(!v||!Object.keys(v.participants).length){v=makeVideoState(c,'video-'+c.id);videoByConversation.set(c.id,v);}
+  const startingRoom=!v.participants||!Object.keys(v.participants).length;
+  v.stream=stream;v.joined=true;v.muted=false;v.cameraOff=false;
+  videoParticipant(v,state.userId,getName(),false,false);applyVideoMediaState(v);
+  if(startingRoom)sendVideoBroadcast(c,{kind:'video-room',active:true,roomId:v.roomId,participants:Object.values(v.participants).map(person=>({...person}))});
+  sendVideoBroadcast(c,{kind:'video-presence',roomId:v.roomId,peerId:state.userId,name:getName(),joined:true,muted:false,cameraOff:false});
+  sendVideoBroadcast(c,{kind:'video-roster-request',roomId:v.roomId,fromId:state.userId});
+  Object.values(v.participants).forEach(person=>maybeStartVideoPeer(c,v,person));
+  if(activeId===c.id)renderVideoPanel();showToast('Joined video · camera and microphone are on');
+}
+function leaveVideo(c){
+  if(!c)return;const v=getVideoState(c.id);if(!v||!v.joined)return;
+  sendVideoBroadcast(c,{kind:'video-presence',roomId:v.roomId,peerId:state.userId,name:getName(),joined:false});
+  delete v.participants[state.userId];closeVideoState(v,true);
+  if(!Object.keys(v.participants).length)videoByConversation.delete(c.id);
+  if(activeId===c.id)renderVideoPanel();showToast('Left video');
+}
+function toggleVideoMute(){
+  const c=findConversation(activeId),v=c&&getVideoState(c.id);if(!v||!v.joined)return;
+  v.muted=!v.muted;applyVideoMediaState(v);videoParticipant(v,state.userId,getName(),v.muted,v.cameraOff);
+  sendVideoBroadcast(c,{kind:'video-state',roomId:v.roomId,peerId:state.userId,muted:v.muted,cameraOff:v.cameraOff});renderVideoPanel();
+}
+function toggleVideoCamera(){
+  const c=findConversation(activeId),v=c&&getVideoState(c.id);if(!v||!v.joined)return;
+  v.cameraOff=!v.cameraOff;applyVideoMediaState(v);videoParticipant(v,state.userId,getName(),v.muted,v.cameraOff);
+  sendVideoBroadcast(c,{kind:'video-state',roomId:v.roomId,peerId:state.userId,muted:v.muted,cameraOff:v.cameraOff});renderVideoPanel();
+}
+
 function updateConversationActivity(c){c.updatedAt=Date.now();state.updatedAt=Date.now();if(activeId===c.id){renderMembers();updateConnectionStatus();}renderSidebar();}
 function handlePacket(c,peer,packet){
   if(!packet||typeof packet!=='object')return;
+  if(typeof packet.kind==='string'&&packet.kind.startsWith('video-')){handleVideoPacket(c,peer,packet);return;}
   if(typeof packet.kind==='string'&&packet.kind.startsWith('voice-')){handleVoicePacket(c,peer,packet);return;}
   if(packet.kind==='hello'){
     const id=String(packet.peerId||'');if(!id||id===state.userId)return;
@@ -442,32 +653,38 @@ function createAndInvite(){const name=escName($('createName').value,48);const c=
 function openInvite(c){const conv=c||findConversation(activeId);if(!conv)return;activeId=conv.id;$('inviteOut').textContent='Your invite code will appear here.';$('answerInput').value='';$('copyInviteBtn').disabled=true;$('inviteStatus').textContent='';$('connectStatus').textContent='';showModal('inviteModal');}
 function loadTurnFields(){try{const t=JSON.parse(localStorage.getItem(TURN_KEY)||'null');if(t){$('turnUrl').value=t.urls||'';$('turnUser').value=t.username||'';$('turnPass').value=t.credential||'';}}catch(e){}}
 
-// GitHub-backed updater. The repository must be public so a standalone HTML file can
-// read version.json and the current app without storing a GitHub token in the client.
+// GitHub-backed updater. ZIP downloads keep index.html, styles.css, and app.js in sync.
 function compareVersions(a,b){
   const clean=v=>String(v||'0').replace(/^v/i,'').split(/[+-]/)[0].split('.').map(x=>{const n=parseInt(x,10);return Number.isFinite(n)?n:0;});
   const av=clean(a),bv=clean(b);for(let i=0;i<Math.max(av.length,bv.length,3);i++){const x=av[i]||0,y=bv[i]||0;if(x!==y)return x>y?1:-1;}return 0;
 }
 function updateManifestUrl(){return `https://raw.githubusercontent.com/${UPDATE_OWNER}/${UPDATE_REPO}/${UPDATE_BRANCH}/version.json`;}
-function updateHtmlUrl(file){return `https://raw.githubusercontent.com/${UPDATE_OWNER}/${UPDATE_REPO}/${UPDATE_BRANCH}/${String(file||'index.html').split('/').map(encodeURIComponent).join('/')}`;}
-function openUpdateDialog(){ $('installedVersion').textContent=APP_VERSION; showModal('updateModal'); }
+function updateZipUrl(){return `https://github.com/${UPDATE_OWNER}/${UPDATE_REPO}/archive/refs/heads/${encodeURIComponent(UPDATE_BRANCH)}.zip`;}
+function openUpdateDialog(){$('installedVersion').textContent=APP_VERSION;showModal('updateModal');}
 async function checkForUpdates(manual){
   if(manual)openUpdateDialog();
-  const status=$('updateStatus');const download=$('downloadUpdateBtn');
+  const status=$('updateStatus'),download=$('downloadUpdateBtn');
   if(manual){status.textContent='Checking GitHub for updates…';download.disabled=true;}
   if(!navigator.onLine){if(manual)status.textContent='You appear to be offline. Connect to the internet and try again.';return;}
   try{
-    const response=await fetch(updateManifestUrl(),{cache:'no-store',headers:{'Accept':'application/json'}});
+    const response=await fetch(updateManifestUrl()+'?t='+Date.now(),{cache:'no-store',headers:{'Accept':'application/json'}});
     if(!response.ok)throw new Error(`GitHub returned HTTP ${response.status}.`);
     const manifest=await response.json();
-    if(!manifest||typeof manifest.version!=='string'||!/^\d+\.\d+\.\d+/.test(manifest.version))throw new Error('The GitHub version.json file is missing a valid version number.');
-    localStorage.setItem(UPDATE_CHECK_KEY,String(Date.now()));
+    if(!manifest||typeof manifest.version!=='string'||!/^\\d+\\.\\d+\\.\\d+/.test(manifest.version))throw new Error('The GitHub version.json file is missing a valid version number.');
+    try{localStorage.setItem(UPDATE_CHECK_KEY,String(Date.now()));}catch(storageError){}
     if(compareVersions(manifest.version,APP_VERSION)>0){
-      availableUpdate={version:manifest.version,file:manifest.file||'index.html',notes:String(manifest.releaseNotes||'A newer version is available.')};
-      $('updateStatus').textContent=`Version ${availableUpdate.version} is available (you have ${APP_VERSION}).`;$('updateNotes').textContent=availableUpdate.notes;$('updateNotesWrap').classList.remove('hidden');download.disabled=false;$('checkUpdateBtn').textContent='Update available';$('checkUpdateBtn').classList.add('update-ready');
+      const packageUrl=String(manifest.packageUrl||updateZipUrl());
+      availableUpdate={version:manifest.version,packageUrl,notes:String(manifest.releaseNotes||'A newer version is available.')};
+      status.textContent=`Version ${availableUpdate.version} is available (you have ${APP_VERSION}).`;
+      $('updateNotes').textContent=availableUpdate.notes;$('updateNotesWrap').classList.remove('hidden');
+      download.disabled=false;download.textContent='Download ZIP update';
+      $('checkUpdateBtn').textContent='Update available';$('checkUpdateBtn').classList.add('update-ready');
       if(!manual)showToast(`Orbit ${availableUpdate.version} is available · tap Updates`);
     }else{
-      availableUpdate=null;$('updateStatus').textContent=`You're up to date. Installed version: ${APP_VERSION}.`;$('updateNotesWrap').classList.add('hidden');download.disabled=true;$('checkUpdateBtn').textContent='↻ Updates';$('checkUpdateBtn').classList.remove('update-ready');if(manual)showToast('Orbit is up to date');
+      availableUpdate=null;status.textContent=`You're up to date. Installed version: ${APP_VERSION}.`;
+      $('updateNotesWrap').classList.add('hidden');download.disabled=true;download.textContent='Download ZIP update';
+      $('checkUpdateBtn').textContent='↻ Updates';$('checkUpdateBtn').classList.remove('update-ready');
+      if(manual)showToast('Orbit is up to date');
     }
   }catch(error){
     if(manual)status.textContent=`Could not check for updates. ${error.message} Make sure the public repository and version.json have been published.`;
@@ -475,14 +692,17 @@ async function checkForUpdates(manual){
   }
 }
 async function downloadAvailableUpdate(){
-  if(!availableUpdate)return;const btn=$('downloadUpdateBtn');btn.disabled=true;btn.textContent='Downloading…';
+  if(!availableUpdate)return;
+  const btn=$('downloadUpdateBtn');btn.disabled=true;btn.textContent='Opening ZIP…';
   try{
-    const response=await fetch(updateHtmlUrl(availableUpdate.file),{cache:'no-store'});if(!response.ok)throw new Error(`GitHub returned HTTP ${response.status}.`);
-    const blob=await response.blob();if(!blob.size||blob.size>8*1024*1024)throw new Error('The downloaded app file is empty or unexpectedly large.');
-    const url=URL.createObjectURL(new Blob([blob],{type:'text/html;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='Orbit.html';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
-    $('updateStatus').textContent=`Orbit ${availableUpdate.version} downloaded. Open the downloaded Orbit.html and replace your previous copy.`;showToast('Update downloaded');
+    const target=new URL(availableUpdate.packageUrl||updateZipUrl());
+    if(target.protocol!=='https:'||target.hostname!=='github.com')throw new Error('The update package URL must be an HTTPS GitHub download.');
+    const a=document.createElement('a');a.href=target.href;a.target='_blank';a.rel='noopener noreferrer';a.style.display='none';
+    document.body.appendChild(a);a.click();a.remove();
+    $('updateStatus').textContent=`Orbit ${availableUpdate.version} ZIP opened. Download and extract it to a new folder, keep index.html, styles.css, and app.js together, then open index.html.`;
+    showToast('Orbit ZIP update opened');
   }catch(error){$('updateStatus').textContent=`Download failed. ${error.message}`;}
-  finally{btn.disabled=false;btn.textContent='Download update';}
+  finally{btn.disabled=false;btn.textContent='Download ZIP update';}
 }
 
 // Main interactions
@@ -503,6 +723,9 @@ $('joinShortBtn').onclick=async()=>{try{$('joinStatus').textContent='Looking up 
 $('saveTurnBtn').onclick=()=>{try{localStorage.setItem(TURN_KEY,JSON.stringify({urls:$('turnUrl').value,username:$('turnUser').value,credential:$('turnPass').value}));showToast('TURN settings saved');}catch(e){showToast('Could not save TURN settings');}};
 $('settingsBtn').onclick=()=>{updateIdentity();loadTurnFields();$('settingsVersion').textContent=`Orbit version ${APP_VERSION} · update checks are automatic when online.`;showModal('settingsModal');};
 $('voiceBtn').onclick=()=>{const c=findConversation(activeId),v=c&&getVoiceState(c.id);if(!c)return;if(v&&v.joined){$('voicePanel').scrollIntoView({behavior:'smooth',block:'nearest'});return;}joinVoice(c).catch(error=>{setVoiceStatus(error.message||'Could not join voice.');showToast(error.message||'Could not join voice.');});};
+$('videoBtn').onclick=()=>{const c=findConversation(activeId),v=c&&getVideoState(c.id);if(!c)return;if(v&&v.joined){$('videoPanel').scrollIntoView({behavior:'smooth',block:'nearest'});return;}joinVideo(c).catch(error=>{setVideoStatus(error.message||'Could not start video.');showToast(error.message||'Could not start video.');});};
+$('videoJoinBtn').onclick=()=>{const c=findConversation(activeId);joinVideo(c).catch(error=>{setVideoStatus(error.message||'Could not join video.');showToast(error.message||'Could not join video.');});};
+$('videoMuteBtn').onclick=toggleVideoMute;$('videoCameraBtn').onclick=toggleVideoCamera;$('videoLeaveBtn').onclick=()=>leaveVideo(findConversation(activeId));
 $('voiceJoinBtn').onclick=()=>{const c=findConversation(activeId);joinVoice(c).catch(error=>{setVoiceStatus(error.message||'Could not join voice.');showToast(error.message||'Could not join voice.');});};
 $('voiceMuteBtn').onclick=toggleVoiceMute;$('voiceDeafenBtn').onclick=toggleVoiceDeafen;$('voiceLeaveBtn').onclick=()=>leaveVoice(findConversation(activeId));
 $('checkUpdateBtn').onclick=()=>checkForUpdates(true);$('settingsCheckUpdateBtn').onclick=()=>checkForUpdates(true);$('checkAgainBtn').onclick=()=>checkForUpdates(true);$('downloadUpdateBtn').onclick=downloadAvailableUpdate;
@@ -510,7 +733,7 @@ $('renameBtn').onclick=()=>{updateIdentity();showModal('settingsModal');$('profi
 $('saveProfileBtn').onclick=()=>{state.name=escName($('profileName').value,20)||'Guest';Object.values(state.conversations).forEach(()=>{});state.conversations.forEach(c=>{if(c.members[state.userId])c.members[state.userId].name=state.name;});try{localStorage.setItem(NAME_KEY,state.name);}catch(e){}saveState();updateIdentity();renderMembers();closeModal('settingsModal');showToast('Display name saved');};
 $('backupBtn').onclick=exportBackup;$('settingsExportBtn').onclick=exportBackup;$('settingsImportBtn').onclick=()=>$('backupFile').click();
 $('backupFile').onchange=async()=>{const file=$('backupFile').files[0];if(!file)return;try{await importBackup(file);closeModal('settingsModal');showToast('Backup imported');}catch(e){showToast(e.message||'Import failed');}finally{$('backupFile').value='';}};
-$('clearHistoryBtn').onclick=()=>{if(!confirm('Delete all conversations saved in this browser? This cannot be undone. Export a backup first if you need one.'))return;state.conversations=[];activeId=null;voiceByConversation.forEach(v=>closeVoiceState(v,true));voiceByConversation.clear();peersByConversation.forEach(arr=>arr.forEach(p=>{try{p.pc.close();}catch(e){}}));peersByConversation.clear();pendingOffers.forEach(p=>{try{p.pc.close();}catch(e){}});pendingOffers.clear();saveState();renderAll();closeModal('settingsModal');showToast('Local chat history cleared');};
+$('clearHistoryBtn').onclick=()=>{if(!confirm('Delete all conversations saved in this browser? This cannot be undone. Export a backup first if you need one.'))return;state.conversations=[];activeId=null;voiceByConversation.forEach(v=>closeVoiceState(v,true));voiceByConversation.clear();videoByConversation.forEach(v=>closeVideoState(v,true));videoByConversation.clear();peersByConversation.forEach(arr=>arr.forEach(p=>{try{p.pc.close();}catch(e){}}));peersByConversation.clear();pendingOffers.forEach(p=>{try{p.pc.close();}catch(e){}});pendingOffers.clear();saveState();renderAll();closeModal('settingsModal');showToast('Local chat history cleared');};
 $('mobileNav').onclick=()=>$('sidebar').classList.toggle('mobile-open');
 document.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',()=>closeModal(b.dataset.close)));
 document.querySelectorAll('.modal-backdrop').forEach(m=>m.addEventListener('click',e=>{if(e.target===m)closeModal(m.id);}));
