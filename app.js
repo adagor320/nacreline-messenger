@@ -50,6 +50,8 @@ const incomingAttachments = new Map();
 const serverJoinSources = new Map();
 const serverAnswerSources = new Map();
 const serverJoinRequestsSeen = new Set();
+const seenServerMasterRequests = new Set();
+const seenServerMasterSyncs = new Set();
 
 function makeId(){
   if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
@@ -925,7 +927,12 @@ function handlePacket(c,peer,packet){
   }
   if(packet.kind==='attachment-start'||packet.kind==='attachment-chunk'||packet.kind==='attachment-end'){handleAttachmentPacket(c,peer,packet);return;}
   if(packet.kind==='server-master-request'){
-    const server=findServer(String(packet.serverId||''));if(server&&server.ownerId===state.userId)sendPacket(peer,{kind:'server-sync',server:getServerManifest(server),ownerId:state.userId});return;
+    const server=findServer(String(packet.serverId||'')),route=String(packet.routeId||'');
+    if(!server||!route)return;
+    const routeKey=server.id+'|'+route;if(seenServerMasterRequests.has(routeKey))return;seenServerMasterRequests.add(routeKey);
+    if(server.ownerId===state.userId){const response={kind:'server-sync',server:getServerManifest(server),ownerId:state.userId,routeId:route};sendPacket(peer,response);broadcast(server.transportId,response,peer);}
+    else broadcast(server.transportId,{...packet},peer);
+    return;
   }
   if(packet.kind==='server-role'){
     const server=findServer(String(packet.serverId||'')),issuer=String(packet.issuerId||'');
@@ -952,10 +959,12 @@ function handlePacket(c,peer,packet){
     return;
   }
   if(packet.kind==='server-sync'&&packet.server){
-    const existing=findServer(String(packet.server.id||''));if(!existing||!peer.remoteId||peer.remoteId!==existing.ownerId)return;
+    const existing=findServer(String(packet.server.id||'')),ownerId=String(packet.ownerId||'');
+    if(!existing||!ownerId||ownerId!==existing.ownerId||String(packet.server.ownerId||'')!==ownerId)return;
+    const route=String(packet.routeId||makeId()),routeKey=existing.id+'|'+route;if(seenServerMasterSyncs.has(routeKey))return;seenServerMasterSyncs.add(routeKey);
     const server=upsertServerManifest(packet.server);
     if(server&&(server.banned||[]).includes(state.userId)){removeServerLocally(server.id,'This server has blocked your account');return;}
-    if(server){saveState();renderSidebar();}
+    if(server){saveState();renderSidebar();broadcast(server.transportId,{...packet,routeId:route},peer);}
     return;
   }
   if(packet.kind==='server-channel-sync'&&packet.channel){
@@ -1022,7 +1031,7 @@ function wire(pc,dc,convId,remoteName){
     if(current.serverId){
       const server=findServer(current.serverId);
       if(server){
-        sendPacket(peer,{kind:'server-master-request',serverId:server.id,requesterId:state.userId});
+        sendPacket(peer,{kind:'server-master-request',serverId:server.id,requesterId:state.userId,routeId:makeId()});
         state.conversations.filter(channel=>channel.serverId===server.id&&channel.messages.length).forEach(channel=>{
           sendPacket(peer,{kind:'server-channel-sync',channel:{id:channel.id,messages:channel.messages.slice(-8)}});
         });
@@ -1102,13 +1111,13 @@ async function startServerJoinListener(server){
       try{
         const offer=await makeInvite(transport);
         const answerSource=new EventSource(NTFY+topic(current.joinCode,'answer-'+requestId)+'/sse');serverAnswerSources.set(requestId,answerSource);
-        const posted=await fetch(NTFY+topic(current.joinCode,'offer-'+requestId),{method:'POST',headers:{'Content-Type':'text/plain'},body:offer});
-        if(!posted.ok){answerSource.close();serverAnswerSources.delete(requestId);throw new Error('Could not publish a fresh server invite.');}
         answerSource.onmessage=async answerEvent=>{
           let value='';try{const envelope=JSON.parse(answerEvent.data);value=String(envelope.message||'');}catch(e){return;}
           if(!value)return;answerSource.close();serverAnswerSources.delete(requestId);
           try{await connectAnswer(value);showToast('A member joined '+current.name);}catch(error){console.warn('Static server-code answer failed',error);}
         };
+        const posted=await fetch(NTFY+topic(current.joinCode,'offer-'+requestId),{method:'POST',headers:{'Content-Type':'text/plain'},body:offer});
+        if(!posted.ok){answerSource.close();serverAnswerSources.delete(requestId);throw new Error('Could not publish a fresh server invite.');}
       }catch(error){console.warn('Could not service static server join request',error);}
     };
     source.onerror=()=>{};
