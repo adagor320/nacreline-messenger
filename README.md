@@ -23,7 +23,7 @@ Voice audio is peer-to-peer mesh. Each participant connects directly to other ac
 
 ## Video calls
 
-Open a conversation and select **Video**. Allow camera and microphone access. Participants can mute their microphone, stop showing video (which releases the camera while keeping call audio connected), turn the camera back on, or leave the video call without leaving text chat.
+Open a conversation and select **Go live** to publish your camera and microphone. To watch someone else, use **Watch stream** when it appears; watching does not request camera or microphone permission. Viewers can stop watching independently. Streamers can mute their microphone, stop showing video (which releases the camera while keeping call audio connected), turn the camera back on, or leave the live session without leaving text chat.
 
 Video and audio media are sent directly between participants using WebRTC peer connections negotiated over the conversation's existing data-channel network. Group video uses a peer-to-peer mesh, not a media server, so bandwidth and CPU use grow with the number of participants. Orbit does not record or store call media.
 
