@@ -894,13 +894,52 @@ function scanReconnectCandidates(){
   });
   Object.values(c.members).filter(member=>member.id!==state.userId&&member.online).forEach(member=>maybeStartReconnectOffer(c,member));
 }
+function handleAttachmentPacket(c,peer,packet){
+  const fileId=String(packet.attachmentId||(packet.attachment&&packet.attachment.id)||'');
+  if(!fileId)return true;
+  const key=c.id+'|'+fileId;
+  if(packet.kind==='attachment-start'){
+    const meta=packet.attachment||{};const chunkCount=Number(meta.chunks)||0,size=Number(meta.size)||0;
+    if(size<0||size>MAX_ATTACHMENT_BYTES||chunkCount<0||chunkCount>Math.ceil(MAX_ATTACHMENT_BYTES/ATTACHMENT_CHUNK_BYTES)+1)return true;
+    incomingAttachments.set(key,{meta:{id:fileId,name:escName(meta.name,120)||'attachment',type:String(meta.type||'application/octet-stream'),size},chunks:new Array(chunkCount),received:new Set()});return true;
+  }
+  const transfer=incomingAttachments.get(key);if(!transfer)return true;
+  if(packet.kind==='attachment-chunk'){
+    const index=Number(packet.index);if(!Number.isInteger(index)||index<0||index>=transfer.chunks.length||typeof packet.data!=='string')return true;
+    try{const binary=atob(packet.data),bytes=new Uint8Array(binary.length);for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);if(!transfer.received.has(index)){transfer.received.add(index);transfer.chunks[index]=bytes;}}catch(e){console.warn('Invalid attachment chunk',e);}return true;
+  }
+  if(packet.kind==='attachment-end'){
+    incomingAttachments.delete(key);if(transfer.received.size!==transfer.chunks.length){showToast('An attachment transfer was incomplete. Ask the sender to retry.');return true;}
+    const blob=new Blob(transfer.chunks,{type:transfer.meta.type});storeAttachmentBlob(fileId,blob).then(()=>{if(activeId===c.id)renderMessages();showToast('Received attachment: '+transfer.meta.name);}).catch(error=>showToast(error.message||'Could not save received attachment'));return true;
+  }
+  return true;
+}
 function handlePacket(c,peer,packet){
   if(!packet||typeof packet!=='object')return;
   if(packet.channelId&&packet.channelId!==c.id){
     const target=findConversation(String(packet.channelId));
     if(target&&c.serverId&&target.serverId===c.serverId){handlePacket(target,peer,packet);return;}
   }
+  if(packet.kind==='attachment-start'||packet.kind==='attachment-chunk'||packet.kind==='attachment-end'){handleAttachmentPacket(c,peer,packet);return;}
+  if(packet.kind==='server-master-request'){
+    const server=findServer(String(packet.serverId||''));if(server&&server.ownerId===state.userId)sendPacket(peer,{kind:'server-sync',server:getServerManifest(server),ownerId:state.userId});return;
+  }
+  if(packet.kind==='server-role'){
+    const server=findServer(String(packet.serverId||'')),issuer=String(packet.issuerId||'');
+    if(server&&peer.remoteId===issuer&&(issuer===server.ownerId||canManageServer(server,issuer))&&String(packet.memberId)!==server.ownerId&&['admin','moderator','member'].includes(packet.role)){
+      if(issuer!==server.ownerId&&packet.role==='admin')return;server.roles=server.roles||{};server.roles[String(packet.memberId)]=packet.role;server.masterUpdatedAt=Date.now();saveState();if(activeId&&findConversation(activeId)?.serverId===server.id)renderMembers();
+    }return;
+  }
+  if(packet.kind==='server-kick'||packet.kind==='server-ban'){
+    const server=findServer(String(packet.serverId||'')),issuer=String(packet.issuerId||''),target=String(packet.targetId||'');
+    if(server&&peer.remoteId===issuer&&canModerateServer(server,issuer)&&(packet.kind!=='server-ban'||issuer===server.ownerId)){
+      if(packet.kind==='server-ban')server.banned=Array.from(new Set([...(server.banned||[]),target]));
+      if(target===state.userId){removeServerLocally(server.id,packet.kind==='server-ban'?'You were banned from this server':'You were removed from this server');return;}
+      server.channels.forEach(ch=>{const memberConversation=findConversation(ch.id);if(memberConversation&&memberConversation.members[target])memberConversation.members[target].online=false;});saveState();if(activeId&&findConversation(activeId)?.serverId===server.id)renderMembers();
+    }return;
+  }
   if(packet.kind==='server-manifest'&&packet.server){
+    const existing=findServer(String(packet.server.id||''));if(existing&&peer.remoteId&&!canManageServer(existing,peer.remoteId))return;
     const route=String(packet.server.id||'')+'|'+String(packet.routeId||'');
     if(!packet.routeId||!seenServerRoutes.has(route)){
       if(packet.routeId)seenServerRoutes.add(route);
@@ -910,7 +949,9 @@ function handlePacket(c,peer,packet){
     return;
   }
   if(packet.kind==='server-sync'&&packet.server){
+    const existing=findServer(String(packet.server.id||''));if(!existing||!peer.remoteId||peer.remoteId!==existing.ownerId)return;
     const server=upsertServerManifest(packet.server);
+    if(server&&(server.banned||[]).includes(state.userId)){removeServerLocally(server.id,'This server has blocked your account');return;}
     if(server){saveState();renderSidebar();}
     return;
   }
@@ -947,6 +988,9 @@ function handlePacket(c,peer,packet){
     const routeId=String(packet.routeId||makeId());if(seenRoutes.has(c.id+'|'+routeId))return;seenRoutes.add(c.id+'|'+routeId);
     if(packet.conversation.type==='group')c.type='group';if(packet.conversation.name)c.name=escName(packet.conversation.name,48);saveState();if(activeId===c.id)openConversation(c.id);broadcast(c.id,{...packet,routeId},peer);return;
   }
+  if(packet.kind==='message-delete'){
+    const issuer=String(packet.issuerId||'');if(peer.remoteId!==issuer)return;deleteMessage(c,String(packet.messageId||''),issuer);return;
+  }
   if(packet.kind==='sync'&&Array.isArray(packet.messages)){
     let changed=false;const known=new Set(c.messages.map(m=>m.id));
     packet.messages.slice(-300).forEach(m=>{if(!m||!m.id||known.has(String(m.id))||typeof m.text!=='string')return;known.add(String(m.id));c.messages.push({id:String(m.id),senderId:String(m.senderId||''),name:escName(m.name,32)||'Guest',text:String(m.text).slice(0,4000),ts:Number(m.ts)||Date.now(),system:!!m.system});changed=true;});
@@ -957,9 +1001,10 @@ function handlePacket(c,peer,packet){
   if(!packet.kind&&typeof packet.text==='string')packet={kind:'message',id:packet.id||makeId(),senderId:packet.senderId||'',name:packet.name||'Guest',text:packet.text,ts:packet.ts};
   if(packet.kind==='message'&&typeof packet.text==='string'){
     const id=String(packet.id||makeId());if(c.messages.some(m=>m.id===id))return;
-    const m={id,senderId:String(packet.senderId||''),name:escName(packet.name,32)||'Guest',text:String(packet.text).slice(0,4000),ts:Number(packet.ts)||Date.now(),system:false};
+    const m={id,senderId:String(packet.senderId||''),name:escName(packet.name,32)||'Guest',text:String(packet.text).slice(0,4000),ts:Number(packet.ts)||Date.now(),system:false,attachments:Array.isArray(packet.attachments)?packet.attachments.slice(0,4):[]};
     if(m.senderId===state.userId)return;
-    c.messages.push(m);if(c.messages.length>1500)c.messages=c.messages.slice(-1500);c.updatedAt=Date.now();saveState();if(activeId===c.id)renderMessages();renderSidebar();broadcast(c.id,{kind:'message',channelId:c.id,...m},peer);
+    const server=c.serverId?findServer(c.serverId):null;if(server&&(server.banned||[]).includes(m.senderId))return;
+    c.messages.push(m);if(c.messages.length>1500)c.messages=c.messages.slice(-1500);c.updatedAt=Date.now();saveState();if(activeId===c.id)renderMessages();renderSidebar();notifyIncomingMessage(c,m);broadcast(c.id,{kind:'message',channelId:c.id,...m},peer);
   }
 }
 function wire(pc,dc,convId,remoteName){
@@ -974,12 +1019,13 @@ function wire(pc,dc,convId,remoteName){
     if(current.serverId){
       const server=findServer(current.serverId);
       if(server){
-        sendPacket(peer,{kind:'server-sync',server:getServerManifest(server)});
+        sendPacket(peer,{kind:'server-master-request',serverId:server.id,requesterId:state.userId});
         state.conversations.filter(channel=>channel.serverId===server.id&&channel.messages.length).forEach(channel=>{
           sendPacket(peer,{kind:'server-channel-sync',channel:{id:channel.id,messages:channel.messages.slice(-8)}});
         });
+        state.conversations.filter(channel=>channel.serverId===server.id).forEach(channel=>syncAttachments(peer,channel).catch(error=>console.warn('Attachment sync failed',error)));
       }
-    }else if(current.messages.length)sendPacket(peer,{kind:'sync',messages:current.messages.slice(-300)});
+    }else{if(current.messages.length)sendPacket(peer,{kind:'sync',messages:current.messages.slice(-300)});syncAttachments(peer,current).catch(error=>console.warn('Attachment sync failed',error));}
     updateConversationActivity(current);if(activeId===convId)updateConnectionStatus();
   };
   dc.onmessage=e=>{let packet;try{packet=JSON.parse(e.data);}catch(err){return;}const current=findConversation(convId);if(current)handlePacket(current,peer,packet);};
