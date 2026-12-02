@@ -1,6 +1,6 @@
 {
-  "version": "2.6.0",
+  "version": "2.6.1",
   "file": "Orbit-legacy.html",
   "packageUrl": "https://github.com/adagor320/p2p-messenger/archive/refs/heads/main.zip",
-  "releaseNotes": "Add desktop notifications and @mentions, chunked file attachments with IndexedDB/localStorage fallback, ZIP-like JSON backup including local attachment bytes up to 18 MB total, screen sharing in video rooms, appearance and notification settings, server owner/admin/moderator roles, kick/ban controls, and reusable server join codes. Server metadata is held by the creator's browser and relayed through connected peers; chats and media remain peer-to-peer."
+  "releaseNotes": "Add independent collapse/expand controls for the conversations and members sidebars, remember sidebar visibility on this device, and add fullscreen controls to each video tile with browser-native fullscreen plus a visual fullscreen fallback."
 }
