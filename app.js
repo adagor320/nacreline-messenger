@@ -850,9 +850,10 @@ function wire(pc,dc,convId,remoteName){
   dc.onclose=gone;dc.onerror=()=>{};pc.onconnectionstatechange=()=>{if(['failed','closed'].includes(pc.connectionState))gone();};
   return peer;
 }
-function inviteMetadata(c,inviteId){return {app:'orbit-p2p',version:3,kind:'offer',inviteId,conversation:{id:c.id,type:c.type,name:c.type==='dm'?getName():c.name,createdAt:c.createdAt},inviter:{id:state.userId,name:getName()}};}
+function inviteMetadata(c,inviteId){const server=c.serverId?findServer(c.serverId):null;return {app:'orbit-p2p',version:4,kind:'offer',inviteId,conversation:{id:c.id,type:c.type,name:c.type==='dm'?getName():c.name,createdAt:c.createdAt},server:getServerManifest(server),inviter:{id:state.userId,name:getName()}};}
 async function makeInvite(c){
   if(!c)throw new Error('Choose a conversation first.');
+  c=getTransportConversation(c)||c;
   manualHandshakeUntil.set(c.id,Date.now()+120000);
   promoteToGroup(c);
   const inviteId=makeId(),pc=new RTCPeerConnection(getRtcConfig()),dc=pc.createDataChannel('orbit-chat');wire(pc,dc,c.id,'Guest');
@@ -862,11 +863,11 @@ async function makeInvite(c){
   return encodeSignal(payload);
 }
 function ensureConversationFromInvite(signal){
-  const meta=signal.conversation||{},inviter=signal.inviter||{};const id=String(meta.id||makeId());let c=findConversation(id);
-  if(!c){const type=meta.type==='group'?'group':'dm';const name=type==='group'?(meta.name||'Group chat'):(inviter.name||'New DM');c={id,type,name:escName(name,48),createdAt:Number(meta.createdAt)||Date.now(),updatedAt:Date.now(),members:{},messages:[]};c.members[state.userId]={id:state.userId,name:getName(),online:true,joinedAt:Date.now()};state.conversations.push(c);}
+  const meta=signal.conversation||{},inviter=signal.inviter||{};if(signal.server)upsertServerManifest(signal.server);const id=String(meta.id||makeId());let c=findConversation(id);
+  if(!c){const type=meta.type==='group'?'group':'dm';const name=type==='group'?(meta.name||'Group chat'):(inviter.name||'New DM');c={id,type,name:escName(name,48),createdAt:Number(meta.createdAt)||Date.now(),updatedAt:Date.now(),serverId:signal.server?String(signal.server.id||''):'',channelKind:'text',members:{},messages:[]};c.members[state.userId]={id:state.userId,name:getName(),online:true,joinedAt:Date.now()};state.conversations.push(c);}
   else if(meta.type==='group'){c.type='group';if(meta.name)c.name=escName(meta.name,48);}
-  if(inviter.id)addMember(c,String(inviter.id),inviter.name||'Guest',true);
-  c.updatedAt=Date.now();saveState();return c;
+  if(inviter.id){addMember(c,String(inviter.id),inviter.name||'Guest',true);if(c.serverId)addServerMember(c.serverId,String(inviter.id),inviter.name||'Guest',true);}
+  c.updatedAt=Date.now();if(c.serverId)activeServerId=c.serverId;saveState();return c;
 }
 async function createReply(inviteText){
   const signal=decodeSignal(inviteText);const offer=descriptionFromSignal(signal);if(!offer||offer.type!=='offer')throw new Error('That code is not an invite. Ask for a fresh invite code.');
@@ -882,7 +883,7 @@ async function connectAnswer(answerText){
   if(!pending&&signal.conversationId){for(const [key,value] of pendingOffers.entries()){if(value.convId===signal.conversationId){inviteId=key;pending=value;break;}}}
   if(!pending)throw new Error('No matching invite is waiting on this device. Generate a new invite and try again.');
   await pending.pc.setRemoteDescription(answer);pendingOffers.delete(inviteId);if(activeInviteId===inviteId)activeInviteId=null;manualHandshakeUntil.set(pending.convId,Date.now()+120000);
-  const c=findConversation(pending.convId);if(c){if(signal.peer&&signal.peer.id)addMember(c,String(signal.peer.id),signal.peer.name||'Guest',true);addSystemMessage(c,'Invite accepted. Connecting…');openConversation(c.id);}
+  const c=findConversation(pending.convId);if(c){if(signal.peer&&signal.peer.id){addMember(c,String(signal.peer.id),signal.peer.name||'Guest',true);if(c.serverId)addServerMember(c.serverId,String(signal.peer.id),signal.peer.name||'Guest',true);}addSystemMessage(c,c.serverId?'Server joined. Connecting…':'Invite accepted. Connecting…');openConversation(c.id);}
   return true;
 }
 function newCode(){const a=new Uint32Array(6);crypto.getRandomValues(a);let s='';for(let i=0;i<6;i++)s+=ALPHA[a[i]%ALPHA.length];return s;}
