@@ -896,7 +896,7 @@ $('installedVersion').textContent=APP_VERSION;
 // Check once on startup, then periodically while online. Users always choose whether to download.
 setTimeout(()=>checkForUpdates(false),1800);
 setInterval(()=>{if(navigator.onLine)checkForUpdates(false);},6*60*60*1000);
-setInterval(()=>{if(document.visibilityState==='visible'){const c=findConversation(activeId),source=c&&signalSources.get(c.id);if(c&&source&&source.readyState!==2)publishSignal(c,{kind:'presence',online:true,peerId:state.userId,name:getName()});}scanReconnectCandidates();},30*60*1000);
+setInterval(()=>{if(document.visibilityState==='visible')signalSources.forEach((source,convId)=>{if(source&&source.readyState!==2){const c=findConversation(convId);if(c)publishSignal(c,{kind:'presence',online:true,peerId:state.userId,name:getName()});}});scanReconnectCandidates();},30*60*1000);
 setInterval(scanReconnectCandidates,30000);
 hydrateFromDatabase();
 if(!window.RTCPeerConnection){$('welcome').querySelector('p').textContent='This browser does not support WebRTC. Try a recent version of Chrome, Firefox, Safari, or Edge.';}
