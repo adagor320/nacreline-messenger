@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#1e1f22">
 <title>Orbit — P2P Chat</title>
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="styles.css?v=2.3.0">
 
 </head>
 <body>
@@ -49,6 +49,7 @@
       <div class="top-actions">
         <span class="conn-pill" id="connectionPill">Not connected</span>
         <button class="secondary-btn" id="voiceBtn" title="Start or join voice chat" disabled>🎙 Voice</button>
+        <button class="secondary-btn" id="videoBtn" title="Start or join video chat" disabled>▣ Video</button>
         <button class="secondary-btn update-btn" id="checkUpdateBtn" title="Check for app updates">↻ Updates</button>
         <button class="secondary-btn" id="joinBtn">Join</button>
         <button class="primary-btn" id="inviteBtn" disabled>＋ Invite</button>
@@ -66,6 +67,16 @@
 
     <section id="chatView">
       <div id="log" aria-live="polite"></div>
+      <section class="video-panel hidden" id="videoPanel" aria-label="Video room">
+        <div class="video-panel-head"><div><strong id="videoTitle">Video room</strong><small id="videoStatus">No one is connected</small></div><span class="video-live">LIVE</span></div>
+        <div class="video-grid" id="videoGrid"></div>
+        <div class="video-controls">
+          <button class="primary-btn" id="videoJoinBtn">Join video</button>
+          <button class="secondary-btn hidden" id="videoMuteBtn" aria-pressed="false">Mute mic</button>
+          <button class="secondary-btn hidden" id="videoCameraBtn" aria-pressed="false">Turn camera off</button>
+          <button class="danger-btn hidden" id="videoLeaveBtn">Leave video</button>
+        </div>
+      </section>
       <section class="voice-panel hidden" id="voicePanel" aria-label="Voice room controls">
         <div class="voice-info"><span class="voice-pulse"></span><div><strong id="voiceTitle">Voice room</strong><small id="voiceStatus">No one is connected</small></div></div>
         <div class="voice-participants" id="voiceParticipants"></div>
@@ -138,7 +149,7 @@
     <div class="hr"></div>
     <div class="field">
       <label>App updates</label>
-      <p class="muted-copy" id="settingsVersion">Orbit version 2.0.0 · update checks are automatic when online.</p>
+      <p class="muted-copy" id="settingsVersion">Orbit version 2.3.0 · update checks are automatic when online.</p>
       <div class="modal-actions"><button class="secondary-btn" id="settingsCheckUpdateBtn">Check for updates</button></div>
     </div>
     <div class="hr"></div>
@@ -151,16 +162,16 @@
 <div class="modal-backdrop" id="updateModal" role="dialog" aria-modal="true" aria-labelledby="updateTitle">
   <div class="modal">
     <div class="modal-head"><div><h2 id="updateTitle">App updates</h2><p>Orbit checks the GitHub release manifest and lets you choose when to download an update.</p></div><button class="close-btn" data-close="updateModal" aria-label="Close">×</button></div>
-    <div class="field"><label>Installed version</label><div class="code-box" id="installedVersion">2.0.0</div></div>
+    <div class="field"><label>Installed version</label><div class="code-box" id="installedVersion">2.3.0</div></div>
     <div class="field"><label>Update status</label><div class="modal-status" id="updateStatus" aria-live="polite">Not checked yet.</div></div>
     <div class="field hidden" id="updateNotesWrap"><label>What's new</label><p class="muted-copy" id="updateNotes"></p></div>
-    <div class="small-warning">The browser cannot overwrite an HTML file already on your device. Download the update, then replace your previous Orbit HTML file with the downloaded file. Your chat data is stored separately in browser storage; export a backup before replacing files for extra safety.</div>
-    <div class="modal-actions"><button class="primary-btn" id="downloadUpdateBtn" disabled>Download update</button><button class="secondary-btn" id="checkAgainBtn">Check again</button><button class="secondary-btn" data-close="updateModal">Later</button></div>
+    <div class="small-warning">Updates download the complete Orbit ZIP package. Extract it into a new folder and keep index.html, styles.css, and app.js together. Your chat data is stored separately in browser storage; export a backup before changing app folders for extra safety.</div>
+    <div class="modal-actions"><button class="primary-btn" id="downloadUpdateBtn" disabled>Download ZIP update</button><button class="secondary-btn" id="checkAgainBtn">Check again</button><button class="secondary-btn" data-close="updateModal">Later</button></div>
   </div>
 </div>
 <div class="toast" id="toast" role="status"></div>
 
-<script src="app.js"></script>
+<script src="app.js?v=2.3.0"></script>
 
 </body>
 </html>
