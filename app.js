@@ -126,7 +126,7 @@ function persistNow(){
 }
 window.addEventListener('beforeunload',persistNow);
 window.addEventListener('pagehide',persistNow);
-window.addEventListener('pagehide',()=>{voiceByConversation.forEach((v,convId)=>{if(v.joined){const c=findConversation(convId);if(c)sendVoiceBroadcast(c,{kind:'voice-presence',roomId:v.roomId,peerId:state.userId,name:getName(),joined:false});}closeVoiceState(v,true);});voiceByConversation.clear();videoByConversation.forEach((v,convId)=>{if(v.joined){const c=findConversation(convId);if(c)sendVideoBroadcast(c,{kind:'video-presence',roomId:v.roomId,peerId:state.userId,name:getName(),joined:false});}closeVideoState(v,true);});videoByConversation.clear();const current=findConversation(activeId);if(current)publishSignal(current,{kind:'presence',online:false,peerId:state.userId,name:getName()},true);signalSources.forEach(source=>{try{source.close();}catch(e){}});signalSources.clear();});
+window.addEventListener('pagehide',()=>{voiceByConversation.forEach((v,convId)=>{if(v.joined){const c=findConversation(convId);if(c)sendVoiceBroadcast(c,{kind:'voice-presence',roomId:v.roomId,peerId:state.userId,name:getName(),joined:false});}closeVoiceState(v,true);});voiceByConversation.clear();videoByConversation.forEach((v,convId)=>{if(v.joined){const c=findConversation(convId);if(c)sendVideoBroadcast(c,{kind:'video-presence',roomId:v.roomId,peerId:state.userId,name:getName(),joined:false});}closeVideoState(v,true);});videoByConversation.clear();signalSources.forEach((source,convId)=>{const current=findConversation(convId);if(current)publishSignal(current,{kind:'presence',online:false,peerId:state.userId,name:getName()},true);try{source.close();}catch(e){}});signalSources.clear();});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')persistNow();});
 
 function findConversation(id){return state.conversations.find(c=>c.id===id)||null;}
@@ -572,7 +572,7 @@ async function publishSignal(c,packet,keepalive){
   if(!c||!c.id)return false;
   const envelope={app:'orbit-p2p',conversationId:c.id,sentAt:Date.now(),fromId:state.userId,fromName:getName(),...packet};
   try{
-    const response=await fetch(NTFY+signalingTopic(c)+'?cache=no',{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify(envelope),keepalive:!!keepalive});
+    const response=await fetch(NTFY+signalingTopic(c),{method:'POST',headers:{'Content-Type':'text/plain','Cache':'no'},body:JSON.stringify(envelope),keepalive:!!keepalive});
     return response.ok;
   }catch(error){console.warn('Orbit signaling publish failed:',error);return false;}
 }
