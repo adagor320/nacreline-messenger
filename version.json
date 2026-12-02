@@ -1,5 +1,5 @@
 {
-  "version": "2.2.0",
-  "file": "index.html",
-  "releaseNotes": "Orbit 2.2.0 packages the app as separate HTML, CSS, and JavaScript files for ZIP-based, no-install use."
+  "version": "2.3.0",
+  "packageUrl": "https://github.com/adagor320/p2p-messenger/archive/refs/heads/main.zip",
+  "releaseNotes": "Fixes update checking and downloads the complete ZIP package. Adds peer-to-peer audio/video calls with camera and microphone controls, plus a Fluxer-inspired dark UI refresh."
 }
