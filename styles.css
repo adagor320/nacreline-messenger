@@ -330,3 +330,24 @@ body{background:var(--bg)}
   .media-dock button{min-height:32px;font-size:10px}
   .dock-extras{gap:4px}
 }
+
+
+/* Server and channel navigation, with compact space switching and channel types. */
+.server-heading{display:flex;align-items:center;justify-content:space-between;padding:12px 13px 6px;color:var(--faint);font-size:9px;font-weight:850;letter-spacing:1px}
+.server-heading .icon-btn{height:25px;min-width:25px;font-size:15px}
+#serverList{display:flex;flex-direction:column;gap:3px;padding:0 9px 10px;max-height:190px;overflow-y:auto}
+.server-switch{display:flex;align-items:center;gap:9px;width:100%;min-width:0;padding:6px 8px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--muted);text-align:left;font-size:11px;font-weight:650;cursor:pointer}
+.server-switch:hover{background:#292f3a;color:var(--text)}
+.server-switch.active{background:rgba(88,107,234,.18);border-color:rgba(104,124,246,.22);color:#f0f2ff}
+.server-switch:first-child .server-switch-icon{background:#303744}
+.server-switch-icon{display:grid;place-items:center;width:27px;height:27px;flex:0 0 27px;border-radius:9px;background:#343d54;color:#d6dcff;font-size:10px;font-weight:850}
+.server-switch-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.section-actions{display:flex;align-items:center;gap:7px}
+.section-actions .icon-btn{height:23px;min-width:23px;font-size:14px;padding:0}
+.section-label{gap:8px}
+#conversationList .conv-item .conv-avatar{font-size:14px}
+#conversationList .conv-item:has(.conv-avatar) .conv-preview{font-size:10px}
+@media(max-width:720px){
+  #serverList{max-height:150px}
+  .server-switch{padding:7px 8px}
+}
