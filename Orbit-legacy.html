@@ -255,6 +255,9 @@ body{background:var(--bg)}
   .video-tile{min-height:96px}
 }
 
+.video-tile{cursor:pointer}
+.video-tile.sound-on:after{content:"SOUND ON";position:absolute;right:8px;top:8px;padding:3px 6px;border-radius:5px;background:rgba(19,23,31,.78);color:#e7ebff;font-size:8px;font-weight:800;letter-spacing:.5px;pointer-events:none}
+
 </style>
 
 </head>
@@ -433,7 +436,7 @@ const ID_KEY = 'orbit-p2p-user-id';
 const NTFY = 'https://ntfy.sh/';
 const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 // Auto-updates are read from this public GitHub repository. Bump version.json with each release.
-const APP_VERSION = '2.3.0';
+const APP_VERSION = '2.3.1';
 const UPDATE_OWNER = 'adagor320';
 const UPDATE_REPO = 'p2p-messenger';
 const UPDATE_BRANCH = 'main';
@@ -762,7 +765,7 @@ function ensureVideoTile(v,id,name,local){
   let tile=v.tiles.get(id);
   if(!tile){
     tile=document.createElement('div');tile.className='video-tile';
-    const video=document.createElement('video');video.autoplay=true;video.playsInline=true;video.muted=!!local;video.setAttribute('aria-label',(local?'Your camera':'Video from '+(name||'participant')));
+    const video=document.createElement('video');video.autoplay=true;video.playsInline=true;video.muted=true;video.setAttribute('aria-label',(local?'Your camera':'Video from '+(name||'participant')));
     const placeholder=document.createElement('div');placeholder.className='video-placeholder';placeholder.textContent=initials(name);
     const label=document.createElement('div');label.className='video-name';
     tile.append(video,placeholder,label);v.tiles.set(id,tile);
@@ -823,10 +826,11 @@ function createVideoPeerRecord(c,v,remoteId,remoteName){
   if(v.stream)v.stream.getTracks().forEach(track=>pc.addTrack(track,v.stream));
   pc.ontrack=e=>{
     const stream=e.streams&&e.streams[0]?e.streams[0]:new MediaStream([e.track]);
-    video.srcObject=stream;tile.classList.add('has-video');
-    video.play().catch(()=>{if(activeId===c.id)setVideoStatus('Incoming media is ready. Tap the video to enable playback if needed.');});
+    video.muted=true;video.srcObject=stream;tile.classList.add('has-video');
+    const playIncoming=()=>video.play().catch(()=>{if(activeId===c.id)setVideoStatus('Video is connected. Tap the participant tile to enable sound if needed.');});
+    if(video.readyState>=1)playIncoming();else video.onloadedmetadata=playIncoming;
   };
-  tile.onclick=()=>{if(video&&video.srcObject)video.play().catch(()=>{});};
+  tile.onclick=()=>{if(!video||!video.srcObject)return;if(!video.muted){video.muted=true;tile.classList.remove('sound-on');setVideoStatus('Incoming video muted. Tap the tile to hear this participant.');}else{video.muted=false;tile.classList.add('sound-on');video.play().then(()=>setVideoStatus('Incoming video and sound are playing.')).catch(()=>{video.muted=true;tile.classList.remove('sound-on');setVideoStatus('Your browser blocked incoming sound. Check tab audio permissions and tap again.');});}};
   pc.onconnectionstatechange=()=>{
     if(pc.connectionState==='failed'){closeVideoPeer(v,remoteId);if(activeId===c.id){setVideoStatus('Video connection to '+rec.remoteName+' failed.');renderVideoPanel();}}
   };
