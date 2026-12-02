@@ -542,9 +542,10 @@ function renderVoiceDock(){
   const currentState=canJoin?getVoiceState(current.id):null;
   const joined=findJoinedCall(voiceByConversation),view=joined||(currentState&&Object.keys(currentState.participants||{}).length?{c:current,v:currentState}:null);
   const button=$('voiceBtn');button.disabled=!canJoin&&!joined;
-  button.title=canJoin?'Join this voice channel':current&&current.channelKind==='voice'?'Voice is unavailable while muted or banned':'Voice is only available in server voice channels';
+  const blocked=!!(currentServer&&(isServerBanned(currentServer,state.userId)||isServerMuted(currentServer,state.userId)));
+  button.title=canJoin?'Join this voice channel':blocked?'Voice is unavailable while muted or banned':'Voice is only available in server voice channels';
   $('voiceDockControls').classList.toggle('hidden',!view||(!joined&&!canJoin));
-  if(!view){button.textContent=canJoin?'🎙 Voice':'Voice channels only';return;}
+  if(!view){button.textContent=blocked?'Unavailable':canJoin?'🎙 Voice':'Voice channels only';return;}
   const people=Object.values(view.v.participants||{}),isJoined=!!joined;
   button.textContent=isJoined?'🎙 In voice':people.length?'Join voice':'🎙 Voice';
   $('voiceJoinBtn').classList.toggle('hidden',isJoined||!people.length);
@@ -684,9 +685,10 @@ function renderVideoDock(){
   const currentState=canJoin?getVideoState(current.id):null;
   const joined=findJoinedCall(videoByConversation),view=joined||(currentState&&Object.keys(currentState.participants||{}).length?{c:current,v:currentState}:null);
   const button=$('videoBtn');button.disabled=!canJoin&&!joined;
-  button.title=canJoin?'Start or watch video in this channel':current&&current.channelKind==='video'?'Video is unavailable while muted or banned':'Video is only available in server video channels';
+  const blocked=!!(currentServer&&(isServerBanned(currentServer,state.userId)||isServerMuted(currentServer,state.userId)));
+  button.title=canJoin?'Start or watch video in this channel':blocked?'Video is unavailable while muted or banned':'Video is only available in server video channels';
   $('videoDockControls').classList.toggle('hidden',!view||(!joined&&!canJoin));
-  if(!view){button.textContent=canJoin?'▣ Go live':'Video channels only';return;}
+  if(!view){button.textContent=blocked?'Unavailable':canJoin?'▣ Go live':'Video channels only';return;}
   const people=Object.values(view.v.participants||{});
   const isJoined=!!joined,watchOnly=!!(isJoined&&view.v.watchOnly);
   const streamers=people.filter(person=>person.id!==state.userId&&!person.watchOnly);
@@ -1169,11 +1171,11 @@ function handlePacket(c,peer,packet){
     const permitted=packet.issuerRole===roleOf(server,issuer)&&canModerateServer(server,issuer)&&target!==server.ownerId&&target!==issuer;
     const until=Number(packet.until)||0,updatedAt=Number(packet.updatedAt)||Date.now(),validDuration=until>Date.now()&&until<=Date.now()+7*24*60*60*1000+60000;
     if(!permitted||(packet.kind!=='server-unmute'&&!validDuration))return;
-    if(packet.kind==='server-temp-ban'){
-      server.tempBans=server.tempBans||{};server.tempBans[target]={until,updatedAt,issuerId:issuer,active:true};
-    }else{
-      server.mutedMembers=server.mutedMembers||{};server.mutedMembers[target]={until:packet.kind==='server-mute'?until:0,updatedAt,issuerId:issuer,active:packet.kind==='server-mute'};
-    }
+    const moderationMap=packet.kind==='server-temp-ban'?'tempBans':'mutedMembers';
+    server[moderationMap]=server[moderationMap]||{};
+    const previous=server[moderationMap][target];if(previous&&Number(previous.updatedAt)>updatedAt)return;
+    if(packet.kind==='server-temp-ban')server.tempBans[target]={until,updatedAt,issuerId:issuer,active:true};
+    else server.mutedMembers[target]={until:packet.kind==='server-mute'?until:0,updatedAt,issuerId:issuer,active:packet.kind==='server-mute'};
     server.masterUpdatedAt=updatedAt;
     if(packet.kind==='server-temp-ban')server.channels.forEach(ch=>{const memberConversation=findConversation(ch.id);if(memberConversation&&memberConversation.members[target])memberConversation.members[target].online=false;});
     disconnectServerMemberMedia(server,target);saveState();if(activeId&&findConversation(activeId)?.serverId===server.id)renderMembers();broadcast(server.transportId,packet,peer);
@@ -1253,6 +1255,8 @@ function handlePacket(c,peer,packet){
       sendPacket(peer,blocked?{kind:'server-temp-ban',serverId:ownServer.id,targetId:id,until:temp.until,updatedAt:temp.updatedAt,issuerId:state.userId,issuerRole:'owner',routeId:makeId()}:{kind:'server-ban',serverId:ownServer.id,targetId:id,issuerId:state.userId,issuerRole:'owner',routeId:makeId()});
       try{peer.dc.close();peer.pc.close();}catch(e){}return;
     }
+    const peerServer=c.serverId?findServer(c.serverId):null;
+    if(peerServer&&isServerTempBanned(peerServer,id))return;
     const isDirect=packet.direct===true;
     const isNew=addMember(c,id,packet.name||'Guest',true);if(c.serverId)addServerMember(c.serverId,id,packet.name||'Guest',true);presenceSeenAt.set(c.id+'|'+id,Date.now());
     if(isDirect){peer.remoteId=id;peer.remoteName=escName(packet.name,32)||'Guest';}
@@ -1562,7 +1566,7 @@ setTimeout(()=>checkForUpdates(false),1800);
 setInterval(()=>{if(navigator.onLine)checkForUpdates(false);},6*60*60*1000);
 setInterval(()=>{if(document.visibilityState==='visible')signalSources.forEach((source,convId)=>{if(source&&source.readyState!==2){const c=findConversation(convId);if(c)publishSignal(c,{kind:'presence',online:true,peerId:state.userId,name:getName()});}});scanReconnectCandidates();},30*60*1000);
 setInterval(scanReconnectCandidates,30000);
-setInterval(()=>{(state.servers||[]).forEach(server=>refreshServerModeration(server));if(activeId)updateComposerPermissions(findConversation(activeId));},30000);
+setInterval(()=>{let changed=false;(state.servers||[]).forEach(server=>{if(refreshServerModeration(server))changed=true;});if(activeId){const current=findConversation(activeId);updateComposerPermissions(current);if(changed&&current&&current.serverId)renderMembers();}},30000);
 hydrateFromDatabase();
 if(!window.RTCPeerConnection){$('welcome').querySelector('p').textContent='This browser does not support WebRTC. Try a recent version of Chrome, Firefox, Safari, or Edge.';}
 // Keep local presence accurate when the app returns to the foreground.
