@@ -9,7 +9,7 @@ const ID_KEY = 'orbit-p2p-user-id';
 const NTFY = 'https://ntfy.sh/';
 const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 // Auto-updates are read from this public GitHub repository. Bump version.json with each release.
-const APP_VERSION = '2.5.0';
+const APP_VERSION = '2.6.0';
 const UPDATE_OWNER = 'adagor320';
 const UPDATE_REPO = 'p2p-messenger';
 const UPDATE_BRANCH = 'main';
@@ -497,7 +497,7 @@ function leaveVoice(c){
 function toggleVoiceMute(){const entry=findJoinedCall(voiceByConversation);if(!entry)return;const {c,v}=entry;v.muted=!v.muted;applyVoiceAudio(v);voiceParticipant(v,state.userId,getName(),v.muted,v.deafened);sendVoiceBroadcast(c,{kind:'voice-state',roomId:v.roomId,peerId:state.userId,muted:v.muted,deafened:v.deafened});renderVoicePanel();}
 function toggleVoiceDeafen(){const entry=findJoinedCall(voiceByConversation);if(!entry)return;const {c,v}=entry;v.deafened=!v.deafened;applyVoiceAudio(v);voiceParticipant(v,state.userId,getName(),v.muted,v.deafened);sendVoiceBroadcast(c,{kind:'voice-state',roomId:v.roomId,peerId:state.userId,muted:v.muted,deafened:v.deafened});renderVoicePanel();}
 
-function makeVideoState(c,roomId){return {conversationId:c.id,roomId:roomId||'video-'+c.id,joined:false,watchOnly:false,stream:null,muted:false,cameraOff:false,participants:{},peers:new Map(),tiles:new Map()};}
+function makeVideoState(c,roomId){return {conversationId:c.id,roomId:roomId||'video-'+c.id,joined:false,watchOnly:false,stream:null,screenStream:null,screenTrack:null,cameraTrack:null,previewStream:null,muted:false,cameraOff:false,participants:{},peers:new Map(),tiles:new Map()};}
 function getVideoState(convId){return videoByConversation.get(convId)||null;}
 function renderVideoDock(){
   const current=findConversation(activeId),currentState=current?getVideoState(current.id):null;
@@ -542,10 +542,11 @@ function ensureVideoTile(v,id,name,local){
   }
   const label=tile.querySelector('.video-name');if(label)label.textContent=local?'You':(name||'Guest');
   const video=tile.querySelector('video');
-  if(local&&video&&v.stream&&video.srcObject!==v.stream){video.srcObject=v.stream;video.play().catch(()=>{});tile.classList.toggle('has-video',v.stream.getVideoTracks().length>0);}
+  const localStream=local?(v.previewStream||v.stream):null;
+  if(local&&video&&localStream&&video.srcObject!==localStream){video.srcObject=localStream;video.play().catch(()=>{});tile.classList.toggle('has-video',localStream.getVideoTracks().length>0);}
   const off=local?v.cameraOff:!!(v.participants[id]&&v.participants[id].cameraOff);
   tile.classList.toggle('camera-off',off);
-  if(local)tile.classList.toggle('has-video',!!(v.stream&&v.stream.getVideoTracks().length));
+  if(local){const stream=v.previewStream||v.stream;tile.classList.toggle('has-video',!!(stream&&stream.getVideoTracks().length));}
   return tile;
 }
 function renderVideoPanel(){
@@ -556,6 +557,8 @@ function renderVideoPanel(){
   const streamers=people.filter(person=>person.id!==state.userId&&!person.watchOnly);
   const visible=v.joined||streamers.length>0||c.channelKind==='video';
   $('videoPanel').classList.toggle('hidden',!visible);
+  $('videoScreenControls').classList.toggle('hidden',!v.joined||v.watchOnly);
+  $('videoShareBtn').textContent=v.screenTrack?'Stop screen share':'Share screen';
   $('videoTitle').textContent=c.name+' · Video';
   $('videoStatus').textContent=v.joined?(v.watchOnly?'Watching live video · your camera and microphone are off':'You are live · '+streamers.length+' other '+(streamers.length===1?'person':'people')):streamers.length?(streamers.length+' '+(streamers.length===1?'person is':'people are')+' streaming · choose Watch stream'):'No one is streaming right now';
   const grid=$('videoGrid');grid.textContent='';
@@ -579,14 +582,15 @@ function closeVideoState(v,stopTracks){
   if(!v)return;
   Array.from(v.peers.keys()).forEach(id=>closeVideoPeer(v,id));
   if(stopTracks&&v.stream)v.stream.getTracks().forEach(track=>{try{track.stop();}catch(e){}});
-  v.stream=null;v.joined=false;
+  if(stopTracks&&v.screenStream)v.screenStream.getTracks().forEach(track=>{try{track.stop();}catch(e){}});
+  v.stream=null;v.screenStream=null;v.screenTrack=null;v.cameraTrack=null;v.previewStream=null;v.joined=false;
   const local=v.tiles.get(state.userId);if(local){const video=local.querySelector('video');if(video)video.srcObject=null;local.remove();v.tiles.delete(state.userId);}
 }
 function createVideoPeerRecord(c,v,remoteId,remoteName,answering){
   const pc=new RTCPeerConnection(getRtcConfig());
   const tile=ensureVideoTile(v,remoteId,remoteName,false),video=tile.querySelector('video');
   const rec={pc,tile,video,remoteName:remoteName||'Guest',videoSender:null,audioSender:null};v.peers.set(remoteId,rec);
-  if(v.stream)v.stream.getTracks().forEach(track=>{const sender=pc.addTrack(track,v.stream);if(track.kind==='video')rec.videoSender=sender;else if(track.kind==='audio')rec.audioSender=sender;});
+  if(v.stream){v.stream.getAudioTracks().forEach(track=>{rec.audioSender=pc.addTrack(track,v.stream);});const videoTrack=v.screenTrack||(v.cameraOff?null:v.cameraTrack||v.stream.getVideoTracks()[0]);if(videoTrack)rec.videoSender=pc.addTrack(videoTrack,new MediaStream([videoTrack]));}
   if(v.watchOnly&&!answering){
     const audioTransceiver=pc.addTransceiver('audio',{direction:'recvonly'});
     const videoTransceiver=pc.addTransceiver('video',{direction:'recvonly'});
@@ -729,7 +733,7 @@ async function joinVideo(c){
   let v=getVideoState(c.id);
   if(!v||!Object.keys(v.participants).length){v=makeVideoState(c,'video-'+c.id);videoByConversation.set(c.id,v);}
   const startingRoom=!v.participants||!Object.keys(v.participants).length;
-  v.stream=stream;v.joined=true;v.watchOnly=false;v.muted=false;v.cameraOff=false;
+  v.stream=stream;v.cameraTrack=stream.getVideoTracks()[0]||null;v.previewStream=stream;v.joined=true;v.watchOnly=false;v.muted=false;v.cameraOff=false;
   videoParticipant(v,state.userId,getName(),false,false,false);applyVideoMediaState(v);
   if(startingRoom)sendVideoBroadcast(c,{kind:'video-room',active:true,roomId:v.roomId,participants:Object.values(v.participants).map(person=>({...person}))});
   sendVideoBroadcast(c,{kind:'video-presence',roomId:v.roomId,peerId:state.userId,name:getName(),joined:true,muted:false,cameraOff:false});
@@ -737,6 +741,18 @@ async function joinVideo(c){
   Object.values(v.participants).forEach(person=>maybeStartVideoPeer(c,v,person));
   if(activeId===c.id)renderVideoPanel();else renderVideoDock();showToast('Joined video · camera and microphone are on');
 }
+async function shareScreen(c){
+  if(!c)throw new Error('Open a video session first.');const v=getVideoState(c.id);if(!v||!v.joined||v.watchOnly)throw new Error('Join video before sharing your screen.');
+  if(v.screenTrack){await stopScreenShare(v);return;}
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getDisplayMedia)throw new Error('Screen sharing is unavailable in this browser. Use a recent browser over HTTPS or localhost, or continue with camera video.');
+  const screen=await navigator.mediaDevices.getDisplayMedia({video:{frameRate:{ideal:15,max:30}},audio:false});const track=screen.getVideoTracks()[0];if(!track)throw new Error('The browser did not provide a screen video track.');
+  v.screenStream=screen;v.screenTrack=track;v.previewStream=screen;
+  await Promise.allSettled(Array.from(v.peers.values()).filter(rec=>rec.videoSender).map(rec=>rec.videoSender.replaceTrack(track)));
+  track.onended=()=>{if(v.screenTrack===track)stopScreenShare(v).catch(error=>console.warn('Could not stop screen share cleanly',error));};
+  const local=v.tiles.get(state.userId),video=local&&local.querySelector('video');if(video){video.srcObject=screen;video.play().catch(()=>{});}
+  setVideoStatus('Your screen is being shared. Your browser may show a sharing indicator.');renderVideoPanel();showToast('Screen sharing started');
+}
+async function stopScreenShare(v){if(!v||!v.screenTrack)return;const display=v.screenStream;v.screenTrack.onended=null;v.screenTrack=null;v.screenStream=null;v.previewStream=v.stream;const restore=v.cameraOff?null:(v.cameraTrack&&v.cameraTrack.readyState==='live'?v.cameraTrack:null);await Promise.allSettled(Array.from(v.peers.values()).filter(rec=>rec.videoSender).map(rec=>rec.videoSender.replaceTrack(restore)));if(display)display.getTracks().forEach(track=>{try{track.stop();}catch(e){}});const local=v.tiles.get(state.userId),video=local&&local.querySelector('video');if(video){video.srcObject=v.stream;video.play().catch(()=>{});}renderVideoPanel();setVideoStatus('Screen sharing stopped.');}
 function leaveVideo(c){
   if(!c)return;const v=getVideoState(c.id);if(!v||!v.joined)return;
   sendVideoBroadcast(c,{kind:'video-presence',roomId:v.roomId,peerId:state.userId,name:getName(),joined:false});
