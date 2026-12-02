@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#1e1f22">
-<title>Orbit — P2P Chat</title>
-<link rel="stylesheet" href="styles.css?v=2.7.0">
+<title>Nacreline — P2P Chat</title>
+<link rel="stylesheet" href="nacreline.css?v=2.8.0">
 
 </head>
 <body>
 <div id="app">
   <aside class="rail" aria-label="Main navigation">
-    <div class="brand" title="Orbit">O</div>
+    <div class="brand" title="Nacreline">N</div>
     <button class="rail-btn active" title="Messages" aria-label="Messages">✉</button>
     <button class="rail-btn" id="railNew" title="New conversation" aria-label="New conversation">＋</button>
     <div class="rail-spacer"></div>
@@ -66,7 +66,7 @@
       <button class="icon-btn sidebar-toggle" id="toggleSidebarBtn" type="button" aria-label="Hide conversations sidebar" aria-pressed="false" title="Hide conversations sidebar">◧</button>
       <button class="icon-btn mobile-nav" id="mobileNav" aria-label="Open conversations">☰</button>
       <div class="chat-avatar" id="headerAvatar">✉</div>
-      <div class="chat-heading"><div class="eyebrow" id="headerEyebrow">PRIVATE MESSAGES</div><h1 id="chatTitle">Welcome to Orbit</h1></div>
+      <div class="chat-heading"><div class="eyebrow" id="headerEyebrow">PRIVATE MESSAGES</div><h1 id="chatTitle">Welcome to Nacreline</h1></div>
       <div class="top-actions">
         <span class="conn-pill" id="connectionPill">Not connected</span>
         <button class="secondary-btn update-btn" id="checkUpdateBtn" title="Check for app updates">↻ Updates</button>
@@ -130,7 +130,7 @@
   <div class="modal">
     <div class="modal-head"><div><h2 id="serverModalTitle">Create a server</h2><p>Make a shared space with separate text, voice, and video channels.</p></div><button class="close-btn" data-close="serverModal" aria-label="Close">×</button></div>
     <div class="field"><label for="serverNameInput">Server name</label><input id="serverNameInput" maxlength="48" placeholder="e.g. Game night, Study group, Friends"></div>
-    <p class="muted-copy">Orbit creates #general, a voice Lounge, and a video Stage by default. You can add more channels afterward.</p>
+    <p class="muted-copy">Nacreline creates #general, a voice Lounge, and a video Stage by default. You can add more channels afterward.</p>
     <div class="modal-actions"><button class="primary-btn" id="serverCreateConfirm">Create server</button><button class="secondary-btn" data-close="serverModal">Cancel</button></div>
   </div>
 </div>
@@ -151,7 +151,7 @@
     <div class="modal-head"><div><h2 id="inviteTitle">Invite people</h2><p>Share an invite with someone. From a server channel, the invite includes the server and its channel list.</p></div><button class="close-btn" data-close="inviteModal" aria-label="Close">×</button></div>
     <div class="field"><label>1. Generate a private invite</label><div class="modal-actions" style="margin-top:0"><button class="primary-btn" id="makeInviteBtn">Generate invite code</button><button class="secondary-btn" id="copyInviteBtn" disabled>Copy invite</button><button class="secondary-btn" id="shortCodeBtn">Create short code</button></div><div id="inviteOut" class="code-box" style="margin-top:9px">Your invite code will appear here.</div><div class="modal-status" id="inviteStatus"></div></div>
     <div class="hr"></div>
-    <div class="field hidden" id="serverStaticCodeWrap"><label>Permanent server join code</label><div class="modal-actions"><div class="code-box" id="serverStaticCodeValue">Not available</div><button class="secondary-btn" id="copyStaticServerCodeBtn" type="button">Copy code</button></div><p class="muted-copy">This code can be reused. The server owner must have Orbit open and be online to issue each fresh connection invitation.</p></div>
+    <div class="field hidden" id="serverStaticCodeWrap"><label>Permanent server join code</label><div class="modal-actions"><div class="code-box" id="serverStaticCodeValue">Not available</div><button class="secondary-btn" id="copyStaticServerCodeBtn" type="button">Copy code</button></div><p class="muted-copy">This code can be reused. The server owner must have Nacreline open and be online to issue each fresh connection invitation.</p></div>
     <div class="field"><label for="answerInput">2. Paste their reply code here</label><textarea id="answerInput" placeholder="Paste the reply code they send back"></textarea><div class="modal-actions"><button class="primary-btn" id="connectAnswerBtn">Connect</button></div><div class="modal-status" id="connectStatus"></div></div>
     <details id="turnDetails"><summary>TURN relay settings (optional)</summary><p>Use a TURN server if direct connections fail on a restrictive network. Both people should use compatible settings.</p><div class="field"><label for="turnUrl">TURN server URLs</label><input id="turnUrl" placeholder="turn:host:3478, turns:host:443"></div><div class="field"><label for="turnUser">Username</label><input id="turnUser" placeholder="Username"></div><div class="field"><label for="turnPass">Credential</label><input id="turnPass" type="password" placeholder="Credential"></div><button class="secondary-btn" id="saveTurnBtn">Save connection settings</button></details>
     <div class="small-warning">Invite codes contain connection details. Share them only with the person or group you intend to connect.</div>
@@ -165,7 +165,7 @@
     <div class="field"><label for="joinInviteInput">1. Invite code</label><textarea id="joinInviteInput" placeholder="Paste the invite code here"></textarea><div class="modal-actions"><button class="primary-btn" id="makeReplyBtn">Create reply code</button></div></div>
     <div class="field"><label>2. Send this reply back to the inviter</label><div class="code-box" id="replyOut">Your reply code will appear here.</div><div class="modal-actions"><button class="secondary-btn" id="copyReplyBtn" disabled>Copy reply</button></div><div class="modal-status" id="joinStatus"></div></div>
     <div class="hr"></div>
-    <div class="field"><label for="staticServerCodeInput">Join a server with its permanent 10-character code</label><div class="modal-actions" style="margin-top:0"><input id="staticServerCodeInput" maxlength="10" placeholder="e.g. K7M2QX8R4P" style="text-transform:uppercase;max-width:220px"><button class="secondary-btn" id="joinStaticServerBtn">Request to join</button></div><p class="muted-copy" style="margin-top:7px">The owner must be online in Orbit for this to work. The code uses the public ntfy.sh relay to request a fresh WebRTC invite.</p></div>
+    <div class="field"><label for="staticServerCodeInput">Join a server with its permanent 10-character code</label><div class="modal-actions" style="margin-top:0"><input id="staticServerCodeInput" maxlength="10" placeholder="e.g. K7M2QX8R4P" style="text-transform:uppercase;max-width:220px"><button class="secondary-btn" id="joinStaticServerBtn">Request to join</button></div><p class="muted-copy" style="margin-top:7px">The owner must be online in Nacreline for this to work. The code uses the public ntfy.sh relay to request a fresh WebRTC invite.</p></div>
     <div class="hr"></div>
     <div class="field"><label for="shortJoinInput">Or join with a 6-character one-time short code</label><div class="modal-actions" style="margin-top:0"><input id="shortJoinInput" maxlength="6" placeholder="e.g. K7M2QX" style="text-transform:uppercase;max-width:190px"><button class="secondary-btn" id="joinShortBtn">Join short code</button></div><p class="muted-copy" style="margin-top:7px">Short codes use the public ntfy.sh relay for signaling. The chat messages still use the WebRTC connection.</p></div>
   </div>
@@ -180,7 +180,7 @@
     <div class="hr"></div>
     <div class="field">
       <label>App updates</label>
-      <p class="muted-copy" id="settingsVersion">Orbit version 2.6.1 · update checks are automatic when online.</p>
+      <p class="muted-copy" id="settingsVersion">Nacreline version 2.8.0 · update checks are automatic when online.</p>
       <div class="modal-actions"><button class="secondary-btn" id="settingsCheckUpdateBtn">Check for updates</button></div>
     </div>
     <div class="hr"></div>
@@ -196,17 +196,17 @@
 <!-- Update prompt -->
 <div class="modal-backdrop" id="updateModal" role="dialog" aria-modal="true" aria-labelledby="updateTitle">
   <div class="modal">
-    <div class="modal-head"><div><h2 id="updateTitle">App updates</h2><p>Orbit checks the GitHub release manifest and lets you choose when to download an update.</p></div><button class="close-btn" data-close="updateModal" aria-label="Close">×</button></div>
-    <div class="field"><label>Installed version</label><div class="code-box" id="installedVersion">2.6.1</div></div>
+    <div class="modal-head"><div><h2 id="updateTitle">App updates</h2><p>Nacreline checks the GitHub release manifest and lets you choose when to download an update.</p></div><button class="close-btn" data-close="updateModal" aria-label="Close">×</button></div>
+    <div class="field"><label>Installed version</label><div class="code-box" id="installedVersion">2.8.0</div></div>
     <div class="field"><label>Update status</label><div class="modal-status" id="updateStatus" aria-live="polite">Not checked yet.</div></div>
     <div class="field hidden" id="updateNotesWrap"><label>What's new</label><p class="muted-copy" id="updateNotes"></p></div>
-    <div class="small-warning">Updates download the complete Orbit ZIP package. Extract it into a new folder and keep index.html, styles.css, and app.js together. Your chat data is stored separately in browser storage; export a backup before changing app folders for extra safety.</div>
+    <div class="small-warning">Updates download the complete Nacreline ZIP package. Extract it into a new folder and keep index.html, styles.css, and app.js together. Your chat data is stored separately in browser storage; export a backup before changing app folders for extra safety.</div>
     <div class="modal-actions"><button class="primary-btn" id="downloadUpdateBtn" disabled>Download ZIP update</button><button class="secondary-btn" id="checkAgainBtn">Check again</button><button class="secondary-btn" data-close="updateModal">Later</button></div>
   </div>
 </div>
 <div class="toast" id="toast" role="status"></div>
 
-<script src="app.js?v=2.7.0"></script>
+<script src="nacreline.js?v=2.8.0"></script>
 
 </body>
 </html>
