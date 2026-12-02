@@ -1,10 +1,10 @@
 # Orbit — P2P Messenger
 
-A single-file, browser-based peer-to-peer messenger with direct messages, group chats, audio-only voice rooms, local history, backup/restore, and GitHub-backed update notifications.
+A browser-based peer-to-peer messenger with direct messages, group chats, audio-only voice rooms, local history, backup/restore, and GitHub-backed update notifications.
 
 ## Use
 
-Open `index.html` in a recent browser. The standalone app checks the public GitHub manifest at startup and every six hours while online.
+Extract the ZIP and keep `index.html`, `styles.css`, and `app.js` together. Open `index.html` in a recent browser. The app checks the public GitHub manifest at startup and every six hours while online.
 
 ## Voice chat
 
@@ -19,7 +19,7 @@ Configured for:
 - Repository: `adagor320/p2p-messenger`
 - Branch: `main`
 - Manifest: `version.json`
-- App file: `index.html`
+- App file: `index.html` (with `styles.css` and `app.js` beside it)
 
 The repository is public so the app can fetch raw files without a GitHub login or token. Do not store secrets, chat backups, TURN credentials, or invite codes here.
 
