@@ -52,6 +52,7 @@ const serverAnswerSources = new Map();
 const serverJoinRequestsSeen = new Set();
 const seenServerMasterRequests = new Set();
 const seenServerMasterSyncs = new Set();
+const seenServerControlRoutes = new Set();
 
 function makeId(){
   if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
@@ -62,7 +63,7 @@ function escName(v,max){return String(v||'').trim().slice(0,max||48);}
 function showToast(message){const t=$('toast');if(!t)return;t.textContent=message;t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),2600);}
 function applySettings(){const settings=normalizeSettings(state.settings);state.settings=settings;const effectiveTheme=settings.theme==='system'?(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'):settings.theme;document.body.dataset.theme=effectiveTheme;document.body.dataset.density=settings.density;document.body.dataset.font=settings.fontScale;document.documentElement.style.setProperty('--accent',settings.accent);document.documentElement.style.setProperty('--accent-strong',settings.accent);}
 function playNotificationSound(){if(!state.settings.notificationSound)return;try{const Ctx=window.AudioContext||window.webkitAudioContext;if(!Ctx)return;const ctx=new Ctx(),osc=ctx.createOscillator(),gain=ctx.createGain();osc.type='sine';osc.frequency.value=740;gain.gain.setValueAtTime(.0001,ctx.currentTime);gain.gain.exponentialRampToValueAtTime(.045,ctx.currentTime+.015);gain.gain.exponentialRampToValueAtTime(.0001,ctx.currentTime+.16);osc.connect(gain);gain.connect(ctx.destination);osc.start();osc.stop(ctx.currentTime+.17);osc.onended=()=>ctx.close();}catch(e){}}
-function isMentionForMe(text){const value=String(text||'').toLowerCase(),name=getName().toLowerCase();return value.includes('@'+name)||value.includes('@everyone')||value.includes('@here');}
+function isMentionForMe(text){const tokens=String(text||'').toLocaleLowerCase().split(/[\\s,.;:!?(){}\\[\\]<>]+/);return tokens.includes('@'+getName().toLocaleLowerCase())||tokens.includes('@everyone')||tokens.includes('@here');}
 function notifyIncomingMessage(c,m){if(!state.settings.notifications||!m||m.senderId===state.userId)return;const mention=isMentionForMe(m.text);if(state.settings.mentionsOnly&&!mention)return;if(activeId===c.id&&document.visibilityState==='visible')return;const title=(mention?'You were mentioned · ':'New message · ')+(c.name||'Orbit');const body=(m.name||'Someone')+': '+(m.text||'Sent an attachment').slice(0,180);if('Notification'in window&&Notification.permission==='granted'){try{const n=new Notification(title,{body,tag:'orbit-'+c.id,renotify:true});n.onclick=()=>{window.focus();openConversation(c.id);n.close();};}catch(e){}}else if('Notification'in window&&Notification.permission==='default'){showToast('New message · enable desktop notifications in Settings');}playNotificationSound();}
 async function requestNotificationPermission(){if(!('Notification'in window)){showToast('This browser does not support desktop notifications');return;}try{const result=await Notification.requestPermission();showToast(result==='granted'?'Desktop notifications enabled':result==='denied'?'Notifications blocked by browser settings':'Notification permission not changed');}catch(e){showToast('Could not request notification permission');}}
 function showModal(id){$(id).classList.add('show');const first=$(id).querySelector('input,textarea,button');if(first)setTimeout(()=>first.focus(),30);}
@@ -139,8 +140,8 @@ function roleOf(server,memberId){if(!server)return 'member';if(memberId===server
 function canManageServer(server,memberId){const role=roleOf(server,memberId);return role==='owner'||role==='admin';}
 function canModerateServer(server,memberId){return canManageServer(server,memberId)||roleOf(server,memberId)==='moderator';}
 function removeServerLocally(serverId,message){const server=findServer(serverId);if(!server)return;state.servers=state.servers.filter(item=>item.id!==serverId);state.conversations=state.conversations.filter(item=>item.serverId!==serverId);if(activeId&&!findConversation(activeId))activeId=null;saveState();renderAll();showToast(message||'You are no longer a member of this server');}
-function setServerRole(server,memberId,role){if(!server||server.ownerId!==state.userId)throw new Error('Only the server owner can change roles.');if(memberId===server.ownerId)throw new Error('The owner role cannot be changed.');if(!['admin','moderator','member'].includes(role))throw new Error('Choose a valid role.');server.roles=server.roles||{};server.roles[memberId]=role;server.masterUpdatedAt=Date.now();saveState();broadcast(server.transportId,{kind:'server-role',serverId:server.id,memberId,role,issuerId:state.userId});broadcast(server.transportId,{kind:'server-sync',server:getServerManifest(server),ownerId:state.userId});renderMembers();showToast('Role updated');}
-function moderateServerMember(server,targetId,action){if(!server||!canModerateServer(server,state.userId))throw new Error('You do not have permission to moderate this server.');if(targetId===server.ownerId||targetId===state.userId)throw new Error('You cannot remove the server owner or yourself here.');if(action==='ban'&&server.ownerId!==state.userId)throw new Error('Only the owner can ban members.');if(action==='ban'){server.banned=Array.from(new Set([...(server.banned||[]),targetId]));server.masterUpdatedAt=Date.now();}broadcast(server.transportId,{kind:action==='ban'?'server-ban':'server-kick',serverId:server.id,targetId,issuerId:state.userId});broadcast(server.transportId,{kind:'server-sync',server:getServerManifest(server),ownerId:state.userId});if(action==='ban')showToast('Member banned');else showToast('Member removed');if(action==='ban'||action==='kick')server.channels.forEach(ch=>{const c=findConversation(ch.id);if(c&&c.members[targetId])c.members[targetId].online=false;});saveState();renderMembers();}
+function setServerRole(server,memberId,role){if(!server||server.ownerId!==state.userId)throw new Error('Only the server owner can change roles.');if(memberId===server.ownerId)throw new Error('The owner role cannot be changed.');if(!['admin','moderator','member'].includes(role))throw new Error('Choose a valid role.');server.roles=server.roles||{};server.roles[memberId]=role;server.masterUpdatedAt=Date.now();saveState();broadcast(server.transportId,{kind:'server-role',serverId:server.id,memberId,role,issuerId:state.userId,routeId:makeId()});broadcast(server.transportId,{kind:'server-sync',server:getServerManifest(server),ownerId:state.userId,routeId:makeId()});renderMembers();showToast('Role updated');}
+function moderateServerMember(server,targetId,action){if(!server||!canModerateServer(server,state.userId))throw new Error('You do not have permission to moderate this server.');if(targetId===server.ownerId||targetId===state.userId)throw new Error('You cannot remove the server owner or yourself here.');if(action==='ban'&&server.ownerId!==state.userId)throw new Error('Only the owner can ban members.');if(action==='ban'){server.banned=Array.from(new Set([...(server.banned||[]),targetId]));server.masterUpdatedAt=Date.now();}broadcast(server.transportId,{kind:action==='ban'?'server-ban':'server-kick',serverId:server.id,targetId,issuerId:state.userId,issuerRole:roleOf(server,state.userId),routeId:makeId()});broadcast(server.transportId,{kind:'server-sync',server:getServerManifest(server),ownerId:server.ownerId,routeId:makeId()});if(action==='ban')showToast('Member banned');else showToast('Member removed');if(action==='ban'||action==='kick')server.channels.forEach(ch=>{const c=findConversation(ch.id);if(c&&c.members[targetId])c.members[targetId].online=false;});saveState();renderMembers();}
 function makeSnapshot(){return {version:5,userId:state.userId,name:state.name,servers:state.servers||[],conversations:state.conversations,settings:normalizeSettings(state.settings),updatedAt:state.updatedAt};}
 function scheduleDatabaseSave(snapshot){
   clearTimeout(saveTimer);
@@ -229,7 +230,7 @@ function createServerChannel(server,name,kind,announce){
   c.members[state.userId]={id:state.userId,name:getName(),online:true,joinedAt:Date.now()};
   state.conversations.push(c);if(!server.transportId)server.transportId=c.id;
   saveState();
-  if(announce)broadcast(server.transportId,{kind:'server-manifest',server:getServerManifest(server),routeId:makeId()});
+  if(announce)broadcast(server.transportId,{kind:'server-manifest',server:getServerManifest(server),issuerId:state.userId,routeId:makeId()});
   return c;
 }
 function createServer(name){
@@ -935,26 +936,29 @@ function handlePacket(c,peer,packet){
     return;
   }
   if(packet.kind==='server-role'){
-    const server=findServer(String(packet.serverId||'')),issuer=String(packet.issuerId||'');
-    if(server&&peer.remoteId===issuer&&(issuer===server.ownerId||canManageServer(server,issuer))&&String(packet.memberId)!==server.ownerId&&['admin','moderator','member'].includes(packet.role)){
-      if(issuer!==server.ownerId&&packet.role==='admin')return;server.roles=server.roles||{};server.roles[String(packet.memberId)]=packet.role;server.masterUpdatedAt=Date.now();saveState();if(activeId&&findConversation(activeId)?.serverId===server.id)renderMembers();
+    const server=findServer(String(packet.serverId||'')),issuer=String(packet.issuerId||''),route=String(packet.routeId||''),routeKey=String(packet.serverId||'')+'|role|'+route;
+    if(!server||!route||seenServerControlRoutes.has(routeKey))return;seenServerControlRoutes.add(routeKey);
+    if(issuer===server.ownerId&&String(packet.memberId)!==server.ownerId&&['admin','moderator','member'].includes(packet.role)){
+      server.roles=server.roles||{};server.roles[String(packet.memberId)]=packet.role;server.masterUpdatedAt=Date.now();saveState();if(activeId&&findConversation(activeId)?.serverId===server.id)renderMembers();broadcast(server.transportId,packet,peer);
     }return;
   }
   if(packet.kind==='server-kick'||packet.kind==='server-ban'){
-    const server=findServer(String(packet.serverId||'')),issuer=String(packet.issuerId||''),target=String(packet.targetId||'');
-    if(server&&peer.remoteId===issuer&&canModerateServer(server,issuer)&&(packet.kind!=='server-ban'||issuer===server.ownerId)){
+    const server=findServer(String(packet.serverId||'')),issuer=String(packet.issuerId||''),target=String(packet.targetId||''),route=String(packet.routeId||''),routeKey=String(packet.serverId||'')+'|'+packet.kind+'|'+route;
+    if(!server||!route||seenServerControlRoutes.has(routeKey))return;seenServerControlRoutes.add(routeKey);
+    const permitted=packet.issuerRole===roleOf(server,issuer)&&canModerateServer(server,issuer)&&(packet.kind!=='server-ban'||issuer===server.ownerId);
+    if(permitted){
       if(packet.kind==='server-ban')server.banned=Array.from(new Set([...(server.banned||[]),target]));
+      server.channels.forEach(ch=>{const memberConversation=findConversation(ch.id);if(memberConversation&&memberConversation.members[target])memberConversation.members[target].online=false;});saveState();if(activeId&&findConversation(activeId)?.serverId===server.id)renderMembers();broadcast(server.transportId,packet,peer);
       if(target===state.userId){removeServerLocally(server.id,packet.kind==='server-ban'?'You were banned from this server':'You were removed from this server');return;}
-      server.channels.forEach(ch=>{const memberConversation=findConversation(ch.id);if(memberConversation&&memberConversation.members[target])memberConversation.members[target].online=false;});saveState();if(activeId&&findConversation(activeId)?.serverId===server.id)renderMembers();
     }return;
   }
   if(packet.kind==='server-manifest'&&packet.server){
-    const existing=findServer(String(packet.server.id||''));if(existing&&peer.remoteId&&!canManageServer(existing,peer.remoteId))return;
+    const existing=findServer(String(packet.server.id||'')),issuer=String(packet.issuerId||'');if(existing&&issuer!==existing.ownerId&&!canManageServer(existing,issuer))return;
     const route=String(packet.server.id||'')+'|'+String(packet.routeId||'');
     if(!packet.routeId||!seenServerRoutes.has(route)){
       if(packet.routeId)seenServerRoutes.add(route);
       const server=upsertServerManifest(packet.server);
-      if(server){saveState();renderSidebar();broadcast(server.transportId,{...packet,routeId:packet.routeId||makeId()},peer);}
+      if(server){server.masterUpdatedAt=Date.now();saveState();renderSidebar();broadcast(server.transportId,{...packet,routeId:packet.routeId||makeId()},peer);if(server.ownerId===state.userId)broadcast(server.transportId,{kind:'server-sync',server:getServerManifest(server),ownerId:state.userId,routeId:makeId()},peer);}
     }
     return;
   }
@@ -982,6 +986,7 @@ function handlePacket(c,peer,packet){
   if(typeof packet.kind==='string'&&packet.kind.startsWith('voice-')){handleVoicePacket(c,peer,packet);return;}
   if(packet.kind==='hello'){
     const id=String(packet.peerId||'');if(!id||id===state.userId)return;
+    const ownServer=c.serverId?findServer(c.serverId):null;if(ownServer&&ownServer.ownerId===state.userId&&(ownServer.banned||[]).includes(id)){sendPacket(peer,{kind:'server-ban',serverId:ownServer.id,targetId:id,issuerId:state.userId,issuerRole:'owner',routeId:makeId()});try{peer.dc.close();peer.pc.close();}catch(e){}return;}
     const isDirect=packet.direct===true;
     const isNew=addMember(c,id,packet.name||'Guest',true);if(c.serverId)addServerMember(c.serverId,id,packet.name||'Guest',true);presenceSeenAt.set(c.id+'|'+id,Date.now());
     if(isDirect){peer.remoteId=id;peer.remoteName=escName(packet.name,32)||'Guest';}
@@ -1001,7 +1006,7 @@ function handlePacket(c,peer,packet){
     if(packet.conversation.type==='group')c.type='group';if(packet.conversation.name)c.name=escName(packet.conversation.name,48);saveState();if(activeId===c.id)openConversation(c.id);broadcast(c.id,{...packet,routeId},peer);return;
   }
   if(packet.kind==='message-delete'){
-    const issuer=String(packet.issuerId||'');if(peer.remoteId!==issuer)return;deleteMessage(c,String(packet.messageId||''),issuer);return;
+    const issuer=String(packet.issuerId||''),route=String(packet.routeId||''),routeKey=c.id+'|delete|'+route;if(!route||seenServerControlRoutes.has(routeKey))return;seenServerControlRoutes.add(routeKey);deleteMessage(c,String(packet.messageId||''),issuer);broadcast(c.id,packet,peer);return;
   }
   if(packet.kind==='sync'&&Array.isArray(packet.messages)){
     let changed=false;const known=new Set(c.messages.map(m=>m.id));
