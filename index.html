@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#1e1f22">
 <title>Orbit — P2P Chat</title>
-<link rel="stylesheet" href="styles.css?v=2.5.0">
+<link rel="stylesheet" href="styles.css?v=2.6.0">
 
 </head>
 <body>
@@ -87,7 +87,7 @@
       <div id="log" aria-live="polite"></div>
       <section class="video-panel hidden" id="videoPanel" aria-label="Video room">
         <div class="video-panel-head"><div><strong id="videoTitle">Video room</strong><small id="videoStatus">No one is connected</small></div><span class="video-live">LIVE</span></div>
-        <div class="video-grid" id="videoGrid"></div>
+        <div class="video-controls hidden" id="videoScreenControls"><button class="secondary-btn" id="videoShareBtn" type="button">Share screen</button></div><div class="video-grid" id="videoGrid"></div>
       </section>
       <section class="voice-panel hidden" id="voicePanel" aria-label="Voice room controls">
         <div class="voice-info"><span class="voice-pulse"></span><div><strong id="voiceTitle">Voice room</strong><small id="voiceStatus">No one is connected</small><span class="call-subtitle">VOICE CHANNEL</span></div></div>
@@ -96,7 +96,7 @@
       <div class="composer-wrap" id="composerWrap">
         <form class="composer" id="messageForm">
           <textarea id="messageInput" rows="1" maxlength="4000" placeholder="Message this conversation…" aria-label="Message"></textarea>
-          <button id="sendBtn" type="submit" title="Send message" aria-label="Send message">➤</button>
+          <button id="attachBtn" type="button" title="Attach files" aria-label="Attach files">＋</button><input id="attachmentInput" type="file" multiple class="hidden" accept="*/*"><button id="sendBtn" type="submit" title="Send message" aria-label="Send message">➤</button>
         </form>
         <div class="composer-foot"><span>Enter to send · Shift + Enter for a new line</span><span id="saveState">Saved locally</span></div>
       </div>
@@ -149,6 +149,7 @@
     <div class="modal-head"><div><h2 id="inviteTitle">Invite people</h2><p>Share an invite with someone. From a server channel, the invite includes the server and its channel list.</p></div><button class="close-btn" data-close="inviteModal" aria-label="Close">×</button></div>
     <div class="field"><label>1. Generate a private invite</label><div class="modal-actions" style="margin-top:0"><button class="primary-btn" id="makeInviteBtn">Generate invite code</button><button class="secondary-btn" id="copyInviteBtn" disabled>Copy invite</button><button class="secondary-btn" id="shortCodeBtn">Create short code</button></div><div id="inviteOut" class="code-box" style="margin-top:9px">Your invite code will appear here.</div><div class="modal-status" id="inviteStatus"></div></div>
     <div class="hr"></div>
+    <div class="field hidden" id="serverStaticCodeWrap"><label>Permanent server join code</label><div class="modal-actions"><div class="code-box" id="serverStaticCodeValue">Not available</div><button class="secondary-btn" id="copyStaticServerCodeBtn" type="button">Copy code</button></div><p class="muted-copy">This code can be reused. The server owner must have Orbit open and be online to issue each fresh connection invitation.</p></div>
     <div class="field"><label for="answerInput">2. Paste their reply code here</label><textarea id="answerInput" placeholder="Paste the reply code they send back"></textarea><div class="modal-actions"><button class="primary-btn" id="connectAnswerBtn">Connect</button></div><div class="modal-status" id="connectStatus"></div></div>
     <details id="turnDetails"><summary>TURN relay settings (optional)</summary><p>Use a TURN server if direct connections fail on a restrictive network. Both people should use compatible settings.</p><div class="field"><label for="turnUrl">TURN server URLs</label><input id="turnUrl" placeholder="turn:host:3478, turns:host:443"></div><div class="field"><label for="turnUser">Username</label><input id="turnUser" placeholder="Username"></div><div class="field"><label for="turnPass">Credential</label><input id="turnPass" type="password" placeholder="Credential"></div><button class="secondary-btn" id="saveTurnBtn">Save connection settings</button></details>
     <div class="small-warning">Invite codes contain connection details. Share them only with the person or group you intend to connect.</div>
@@ -162,7 +163,9 @@
     <div class="field"><label for="joinInviteInput">1. Invite code</label><textarea id="joinInviteInput" placeholder="Paste the invite code here"></textarea><div class="modal-actions"><button class="primary-btn" id="makeReplyBtn">Create reply code</button></div></div>
     <div class="field"><label>2. Send this reply back to the inviter</label><div class="code-box" id="replyOut">Your reply code will appear here.</div><div class="modal-actions"><button class="secondary-btn" id="copyReplyBtn" disabled>Copy reply</button></div><div class="modal-status" id="joinStatus"></div></div>
     <div class="hr"></div>
-    <div class="field"><label for="shortJoinInput">Or join with a 6-character short code</label><div class="modal-actions" style="margin-top:0"><input id="shortJoinInput" maxlength="6" placeholder="e.g. K7M2QX" style="text-transform:uppercase;max-width:190px"><button class="secondary-btn" id="joinShortBtn">Join short code</button></div><p class="muted-copy" style="margin-top:7px">Short codes use the public ntfy.sh relay for signaling. The chat messages still use the WebRTC connection.</p></div>
+    <div class="field"><label for="staticServerCodeInput">Join a server with its permanent 10-character code</label><div class="modal-actions" style="margin-top:0"><input id="staticServerCodeInput" maxlength="10" placeholder="e.g. K7M2QX8R4P" style="text-transform:uppercase;max-width:220px"><button class="secondary-btn" id="joinStaticServerBtn">Request to join</button></div><p class="muted-copy" style="margin-top:7px">The owner must be online in Orbit for this to work. The code uses the public ntfy.sh relay to request a fresh WebRTC invite.</p></div>
+    <div class="hr"></div>
+    <div class="field"><label for="shortJoinInput">Or join with a 6-character one-time short code</label><div class="modal-actions" style="margin-top:0"><input id="shortJoinInput" maxlength="6" placeholder="e.g. K7M2QX" style="text-transform:uppercase;max-width:190px"><button class="secondary-btn" id="joinShortBtn">Join short code</button></div><p class="muted-copy" style="margin-top:7px">Short codes use the public ntfy.sh relay for signaling. The chat messages still use the WebRTC connection.</p></div>
   </div>
 </div>
 
@@ -178,6 +181,10 @@
       <p class="muted-copy" id="settingsVersion">Orbit version 2.3.0 · update checks are automatic when online.</p>
       <div class="modal-actions"><button class="secondary-btn" id="settingsCheckUpdateBtn">Check for updates</button></div>
     </div>
+    <div class="hr"></div>
+    <div class="field"><label>Appearance</label><div class="settings-grid"><div><label for="themeSelect">Theme</label><select id="themeSelect"><option value="dark">Dark</option><option value="light">Light</option><option value="system">Use system setting</option></select></div><div><label for="accentColor">Accent color</label><input id="accentColor" type="color" value="#586bea"></div><div><label for="densitySelect">Message density</label><select id="densitySelect"><option value="comfortable">Comfortable</option><option value="compact">Compact</option></select></div><div><label for="fontScaleSelect">Message text size</label><select id="fontScaleSelect"><option value="normal">Normal</option><option value="large">Large</option></select></div></div><div class="modal-actions"><button class="primary-btn" id="applySettingsBtn">Apply settings</button></div></div>
+    <div class="hr"></div>
+    <div class="field"><label>Notifications</label><label class="setting-check"><input type="checkbox" id="desktopNotifications"> Enable desktop notifications</label><label class="setting-check"><input type="checkbox" id="mentionsOnly"> Only notify for @mentions</label><label class="setting-check"><input type="checkbox" id="notificationSound"> Play a subtle sound for incoming messages</label><div class="modal-actions"><button class="secondary-btn" id="enableNotificationsBtn">Allow browser notifications</button></div><p class="muted-copy" id="notificationPermissionStatus">Browser permission not checked.</p></div>
     <div class="hr"></div>
     <p class="muted-copy">History is automatically saved in this browser using local storage and IndexedDB. Export a backup before clearing site data or moving to another browser. Local history is not encrypted by this app and does not automatically sync across devices.</p>
     <div class="modal-actions"><button class="danger-btn" id="clearHistoryBtn">Clear local chat history</button></div>
@@ -197,7 +204,7 @@
 </div>
 <div class="toast" id="toast" role="status"></div>
 
-<script src="app.js?v=2.5.0"></script>
+<script src="app.js?v=2.6.0"></script>
 
 </body>
 </html>
