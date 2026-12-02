@@ -9,7 +9,7 @@ const ID_KEY = 'orbit-p2p-user-id';
 const NTFY = 'https://ntfy.sh/';
 const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 // Auto-updates are read from this public GitHub repository. Bump version.json with each release.
-const APP_VERSION = '2.3.3';
+const APP_VERSION = '2.4.0';
 const UPDATE_OWNER = 'adagor320';
 const UPDATE_REPO = 'p2p-messenger';
 const UPDATE_BRANCH = 'main';
@@ -21,6 +21,12 @@ let selectedType = 'dm';
 let peersByConversation = new Map();
 let pendingOffers = new Map();
 let activeInviteId = null;
+let signalSources = new Map();
+let presenceSeenAt = new Map();
+let pendingReconnects = new Map();
+let reconnectAttempts = new Map();
+let manualHandshakeUntil = new Map();
+let seenReconnectOffers = new Set();
 let shortEventSource = null;
 let seenRoutes = new Set();
 let voiceByConversation = new Map();
@@ -120,7 +126,7 @@ function persistNow(){
 }
 window.addEventListener('beforeunload',persistNow);
 window.addEventListener('pagehide',persistNow);
-window.addEventListener('pagehide',()=>{voiceByConversation.forEach((v,convId)=>{if(v.joined){const c=findConversation(convId);if(c)sendVoiceBroadcast(c,{kind:'voice-presence',roomId:v.roomId,peerId:state.userId,name:getName(),joined:false});}closeVoiceState(v,true);});voiceByConversation.clear();videoByConversation.forEach((v,convId)=>{if(v.joined){const c=findConversation(convId);if(c)sendVideoBroadcast(c,{kind:'video-presence',roomId:v.roomId,peerId:state.userId,name:getName(),joined:false});}closeVideoState(v,true);});videoByConversation.clear();});
+window.addEventListener('pagehide',()=>{voiceByConversation.forEach((v,convId)=>{if(v.joined){const c=findConversation(convId);if(c)sendVoiceBroadcast(c,{kind:'voice-presence',roomId:v.roomId,peerId:state.userId,name:getName(),joined:false});}closeVoiceState(v,true);});voiceByConversation.clear();videoByConversation.forEach((v,convId)=>{if(v.joined){const c=findConversation(convId);if(c)sendVideoBroadcast(c,{kind:'video-presence',roomId:v.roomId,peerId:state.userId,name:getName(),joined:false});}closeVideoState(v,true);});videoByConversation.clear();const current=findConversation(activeId);if(current)publishSignal(current,{kind:'presence',online:false,peerId:state.userId,name:getName()},true);signalSources.forEach(source=>{try{source.close();}catch(e){}});signalSources.clear();});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')persistNow();});
 
 function findConversation(id){return state.conversations.find(c=>c.id===id)||null;}
@@ -146,7 +152,7 @@ function renderSidebar(){
   });
 }
 function openConversation(id){
-  const c=findConversation(id);if(!c)return;activeId=id;
+  const c=findConversation(id);if(!c)return;activeId=id;startSignaling(c);
   $('welcome').classList.add('hidden');$('chatView').style.display='flex';$('inviteBtn').disabled=false;
   $('headerAvatar').textContent=c.type==='group'?'♧':initials(c.name);$('headerAvatar').className='chat-avatar'+(c.type==='group'?' group':'');
   $('headerEyebrow').textContent=c.type==='group'?'GROUP CHAT':'DIRECT MESSAGE';$('chatTitle').textContent=c.name;
@@ -207,10 +213,10 @@ function sendVoiceTargeted(c,packet){const out={...packet,signalId:packet.signal
 function renderVoicePanel(){
   const c=findConversation(activeId),v=c?getVoiceState(c.id):null;
   const button=$('voiceBtn');button.disabled=!c;
-  if(!c||!v){button.textContent='🎙 Voice';$('voicePanel').classList.add('hidden');return;}
+  if(!c||!v){button.textContent='🎙 Voice';$('voicePanel').classList.add('hidden');$('voiceDockControls').classList.add('hidden');return;}
   const people=Object.values(v.participants||{});
   const visible=v.joined||people.length>0;
-  $('voicePanel').classList.toggle('hidden',!visible);
+  $('voicePanel').classList.toggle('hidden',!visible);$('voiceDockControls').classList.toggle('hidden',!visible);
   button.textContent=v.joined?'🎙 In voice':people.length?'Join voice':'🎙 Voice';
   $('voiceTitle').textContent=c.name+' · Voice';
   $('voiceStatus').textContent=v.joined?`You are connected · ${people.length} ${people.length===1?'person':'people'} in voice`:people.length?`${people.length} ${people.length===1?'person is':'people are'} in voice · join to talk`:'Voice room is available';
@@ -355,10 +361,10 @@ function ensureVideoTile(v,id,name,local){
 function renderVideoPanel(){
   const c=findConversation(activeId),v=c?getVideoState(c.id):null,button=$('videoBtn');
   button.disabled=!c;
-  if(!c||!v){button.textContent='▣ Video';$('videoPanel').classList.add('hidden');return;}
+  if(!c||!v){button.textContent='▣ Video';$('videoPanel').classList.add('hidden');$('videoDockControls').classList.add('hidden');return;}
   const people=Object.values(v.participants||{});
   const visible=v.joined||people.length>0;
-  $('videoPanel').classList.toggle('hidden',!visible);
+  $('videoPanel').classList.toggle('hidden',!visible);$('videoDockControls').classList.toggle('hidden',!visible);
   button.textContent=v.joined?'▣ In video':people.length?'Join video':'▣ Video';
   $('videoTitle').textContent=c.name+' · Video';
   $('videoStatus').textContent=v.joined?('You are on camera · '+people.length+' '+(people.length===1?'other participant':'other participants')):people.length?(people.length+' '+(people.length===1?'person is':'people are')+' in video · join to watch'):'Video room is available';
@@ -561,6 +567,117 @@ async function toggleVideoCamera(){
 }
 
 function updateConversationActivity(c){c.updatedAt=Date.now();state.updatedAt=Date.now();if(activeId===c.id){renderMembers();updateConnectionStatus();}renderSidebar();}
+function signalingTopic(c){return 'orbitchat-'+String(c.id||'').replace(/[^A-Za-z0-9_-]/g,'').slice(0,48)+'-reconnect';}
+async function publishSignal(c,packet,keepalive){
+  if(!c||!c.id)return false;
+  const envelope={app:'orbit-p2p',conversationId:c.id,sentAt:Date.now(),fromId:state.userId,fromName:getName(),...packet};
+  try{
+    const response=await fetch(NTFY+signalingTopic(c)+'?cache=no',{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify(envelope),keepalive:!!keepalive});
+    return response.ok;
+  }catch(error){console.warn('Orbit signaling publish failed:',error);return false;}
+}
+function startSignaling(c){
+  if(!c||!window.EventSource)return;
+  const existing=signalSources.get(c.id);if(existing&&existing.readyState!==2)return;
+  try{
+    const source=new EventSource(NTFY+signalingTopic(c)+'/sse');signalSources.set(c.id,source);
+    source.onopen=()=>{publishSignal(c,{kind:'presence',online:true,peerId:state.userId,name:getName()});};
+    source.onmessage=event=>{
+      let packet;try{packet=JSON.parse(event.data);}catch(error){return;}
+      if(!packet||packet.conversationId!==c.id||packet.fromId===state.userId)return;
+      if(packet.sentAt&&Date.now()-Number(packet.sentAt)>120000)return;
+      handlePersistentSignal(c,packet).catch(error=>console.warn('Orbit reconnect signal failed:',error));
+    };
+    source.onerror=()=>{};
+  }catch(error){console.warn('Orbit signaling could not start:',error);}
+}
+function markPresence(c,id,name,online){
+  if(!id||id===state.userId)return;
+  const key=c.id+'|'+id,wasOnline=!!(c.members[id]&&c.members[id].online);
+  if(online){
+    presenceSeenAt.set(key,Date.now());
+    addMember(c,id,name||'Guest',true);
+  }else{
+    presenceSeenAt.delete(key);
+    if(c.members[id])c.members[id].online=false;
+    getPeers(c.id).filter(peer=>peer.remoteId===id&&!peer.closed).forEach(peer=>{try{peer.pc.close();}catch(error){}});
+    const pending=pendingReconnects.get(key);if(pending){pendingReconnects.delete(key);try{pending.pc.close();}catch(error){}}
+  }
+  if(wasOnline!==!!online){saveState();if(activeId===c.id)renderMembers();}
+}
+async function handlePersistentSignal(c,packet){
+  const fromId=String(packet.fromId||'');if(!fromId||fromId===state.userId)return;
+  if(packet.kind==='presence'){
+    markPresence(c,fromId,packet.fromName||packet.name||'Guest',packet.online===true);
+    if(packet.online===true){if(activeId===c.id)updateConnectionStatus();await maybeStartReconnectOffer(c,{id:fromId,name:packet.fromName||packet.name||'Guest'});}
+    return;
+  }
+  if(packet.targetId&&packet.targetId!==state.userId)return;
+  if(packet.kind==='reconnect-offer'){
+    if(String(fromId).localeCompare(String(state.userId))>=0)return;
+    if(getOpenPeers(c.id).some(peer=>peer.remoteId===fromId))return;
+    const key=c.id+'|'+fromId,own=pendingReconnects.get(key);
+    if(own&&String(own.offerId)!==String(packet.offerId)){pendingReconnects.delete(key);try{own.pc.close();}catch(error){}}
+    if(!packet.offerId||!packet.description||seenReconnectOffers.has(packet.offerId))return;
+    seenReconnectOffers.add(packet.offerId);if(seenReconnectOffers.size>300)seenReconnectOffers.delete(seenReconnectOffers.values().next().value);
+    await acceptReconnectOffer(c,packet);return;
+  }
+  if(packet.kind==='reconnect-answer'){
+    const key=c.id+'|'+fromId,pending=pendingReconnects.get(key);
+    if(!pending||pending.offerId!==packet.offerId||!packet.description)return;
+    if(pending.pc.signalingState==='have-local-offer')await pending.pc.setRemoteDescription(packet.description);
+  }
+}
+async function maybeStartReconnectOffer(c,remote){
+  if(!c||!remote||!remote.id||remote.id===state.userId)return;
+  if(String(state.userId).localeCompare(String(remote.id))>0)return;
+  if(getOpenPeers(c.id).some(peer=>peer.remoteId===remote.id))return;
+  const key=c.id+'|'+remote.id,now=Date.now();
+  if((manualHandshakeUntil.get(c.id)||0)>now)return;
+  if(Array.from(pendingOffers.values()).some(item=>item.convId===c.id&&now-Number(item.createdAt||now)<120000))return;
+  const current=pendingReconnects.get(key);
+  if(current){
+    if(current.dc&&current.dc.readyState==='open')return;
+    if(now-Number(current.createdAt||now)<45000)return;
+    pendingReconnects.delete(key);try{current.pc.close();}catch(error){}
+  }
+  if(now-(reconnectAttempts.get(key)||0)<180000)return;
+  reconnectAttempts.set(key,now);
+  const pc=new RTCPeerConnection(getRtcConfig()),dc=pc.createDataChannel('orbit-chat');
+  const peer=wire(pc,dc,c.id,remote.name||'Guest');if(!peer){pc.close();return;}
+  peer.remoteId=remote.id;peer.reconnectKey=key;
+  const offerId=makeId(),record={pc,dc,peer,offerId,createdAt:now};
+  pendingReconnects.set(key,record);
+  try{
+    await pc.setLocalDescription(await pc.createOffer());await gatherCandidates(pc);
+    const sent=await publishSignal(c,{kind:'reconnect-offer',targetId:remote.id,offerId,description:{type:pc.localDescription.type,sdp:pc.localDescription.sdp}});
+    if(!sent)throw new Error('The signaling service did not accept the reconnect offer.');
+  }catch(error){
+    pendingReconnects.delete(key);try{pc.close();}catch(closeError){}
+    console.warn('Orbit reconnect offer failed:',error);
+  }
+}
+async function acceptReconnectOffer(c,packet){
+  const fromId=String(packet.fromId),key=c.id+'|'+fromId;
+  if(getOpenPeers(c.id).some(peer=>peer.remoteId===fromId))return;
+  getPeers(c.id).filter(peer=>peer.remoteId===fromId&&!peer.closed).forEach(peer=>{try{peer.pc.close();}catch(error){}});
+  const pc=new RTCPeerConnection(getRtcConfig());
+  pc.ondatachannel=event=>{const peer=wire(pc,event.channel,c.id,packet.fromName||'Guest');if(peer){peer.remoteId=fromId;peer.reconnectKey=key;}};
+  await pc.setRemoteDescription(packet.description);
+  await pc.setLocalDescription(await pc.createAnswer());await gatherCandidates(pc);
+  const sent=await publishSignal(c,{kind:'reconnect-answer',targetId:fromId,offerId:packet.offerId,description:{type:pc.localDescription.type,sdp:pc.localDescription.sdp}});
+  if(!sent)throw new Error('The signaling service did not accept the reconnect answer.');
+}
+function scanReconnectCandidates(){
+  const c=findConversation(activeId);if(!c)return;
+  const now=Date.now();
+  presenceSeenAt.forEach((seenAt,key)=>{
+    if(!key.startsWith(c.id+'|')||now-seenAt<24*60*1000)return;
+    const id=key.slice(c.id.length+1);
+    if(c.members[id]&&c.members[id].online){c.members[id].online=false;presenceSeenAt.delete(key);saveState();if(activeId===c.id)renderMembers();}
+  });
+  Object.values(c.members).filter(member=>member.id!==state.userId&&member.online).forEach(member=>maybeStartReconnectOffer(c,member));
+}
 function handlePacket(c,peer,packet){
   if(!packet||typeof packet!=='object')return;
   if(typeof packet.kind==='string'&&packet.kind.startsWith('video-')){handleVideoPacket(c,peer,packet);return;}
@@ -568,7 +685,7 @@ function handlePacket(c,peer,packet){
   if(packet.kind==='hello'){
     const id=String(packet.peerId||'');if(!id||id===state.userId)return;
     const isDirect=packet.direct===true;
-    const isNew=addMember(c,id,packet.name||'Guest',true);
+    const isNew=addMember(c,id,packet.name||'Guest',true);presenceSeenAt.set(c.id+'|'+id,Date.now());
     if(isDirect){peer.remoteId=id;peer.remoteName=escName(packet.name,32)||'Guest';}
     if(isNew)addSystemMessage(c,(escName(packet.name,32)||'Someone')+' joined the conversation.');else{saveState();if(activeId===c.id)renderMembers();}
     const routeId=String(packet.routeId||makeId());
@@ -578,7 +695,7 @@ function handlePacket(c,peer,packet){
   if(packet.kind==='member-left'){
     const id=String(packet.peerId||'');if(!id||id===state.userId)return;
     const routeId=String(packet.routeId||makeId());
-    if(!seenRoutes.has(c.id+'|'+routeId)){seenRoutes.add(c.id+'|'+routeId);if(c.members[id]&&!getOpenPeers(c.id).some(p=>p!==peer&&p.remoteId===id))c.members[id].online=false;saveState();if(activeId===c.id)renderMembers();broadcast(c.id,{kind:'member-left',peerId:id,routeId},peer);}
+    if(!seenRoutes.has(c.id+'|'+routeId)){seenRoutes.add(c.id+'|'+routeId);presenceSeenAt.delete(c.id+'|'+id);if(c.members[id]&&!getOpenPeers(c.id).some(p=>p!==peer&&p.remoteId===id))c.members[id].online=false;saveState();if(activeId===c.id)renderMembers();broadcast(c.id,{kind:'member-left',peerId:id,routeId},peer);}
     return;
   }
   if(packet.kind==='metadata'&&packet.conversation){
@@ -606,18 +723,21 @@ function wire(pc,dc,convId,remoteName){
   dc.onopen=()=>{
     const current=findConversation(convId);if(!current)return;
     sendPacket(peer,{kind:'hello',peerId:state.userId,name:getName(),direct:true,routeId:makeId()});
+    if(peer.reconnectKey)pendingReconnects.delete(peer.reconnectKey);
+    publishSignal(current,{kind:'presence',online:true,peerId:state.userId,name:getName()});
     const myMember=current.members[state.userId];if(myMember){myMember.name=getName();myMember.online=true;}
     if(current.messages.length)sendPacket(peer,{kind:'sync',messages:current.messages.slice(-300)});
     updateConversationActivity(current);if(activeId===convId)updateConnectionStatus();
   };
   dc.onmessage=e=>{let packet;try{packet=JSON.parse(e.data);}catch(err){return;}const current=findConversation(convId);if(current)handlePacket(current,peer,packet);};
-  function gone(){if(peer.closed)return;peer.closed=true;const arr=getPeers(convId),i=arr.indexOf(peer);if(i>=0)arr.splice(i,1);const current=findConversation(convId);if(current&&peer.remoteId&&!arr.some(p=>p.remoteId===peer.remoteId&&!p.closed)){if(current.members[peer.remoteId])current.members[peer.remoteId].online=false;const routeId=makeId();seenRoutes.add(current.id+'|'+routeId);broadcast(convId,{kind:'member-left',peerId:peer.remoteId,routeId});saveState();if(activeId===convId)renderMembers();}if(current)updateConversationActivity(current);if(activeId===convId)updateConnectionStatus();}
+  function gone(){if(peer.closed)return;peer.closed=true;const arr=getPeers(convId),i=arr.indexOf(peer);if(i>=0)arr.splice(i,1);if(peer.reconnectKey)pendingReconnects.delete(peer.reconnectKey);const current=findConversation(convId);if(current&&peer.remoteId&&!arr.some(p=>p.remoteId===peer.remoteId&&!p.closed)){const seen=presenceSeenAt.get(current.id+'|'+peer.remoteId)||0;if(Date.now()-seen>24*60*1000&&current.members[peer.remoteId])current.members[peer.remoteId].online=false;saveState();if(activeId===convId)renderMembers();}if(current)updateConversationActivity(current);if(activeId===convId)updateConnectionStatus();}
   dc.onclose=gone;dc.onerror=()=>{};pc.onconnectionstatechange=()=>{if(['failed','closed'].includes(pc.connectionState))gone();};
   return peer;
 }
 function inviteMetadata(c,inviteId){return {app:'orbit-p2p',version:3,kind:'offer',inviteId,conversation:{id:c.id,type:c.type,name:c.type==='dm'?getName():c.name,createdAt:c.createdAt},inviter:{id:state.userId,name:getName()}};}
 async function makeInvite(c){
   if(!c)throw new Error('Choose a conversation first.');
+  manualHandshakeUntil.set(c.id,Date.now()+120000);
   promoteToGroup(c);
   const inviteId=makeId(),pc=new RTCPeerConnection(getRtcConfig()),dc=pc.createDataChannel('orbit-chat');wire(pc,dc,c.id,'Guest');
   await pc.setLocalDescription(await pc.createOffer());await gatherCandidates(pc);
@@ -634,7 +754,7 @@ function ensureConversationFromInvite(signal){
 }
 async function createReply(inviteText){
   const signal=decodeSignal(inviteText);const offer=descriptionFromSignal(signal);if(!offer||offer.type!=='offer')throw new Error('That code is not an invite. Ask for a fresh invite code.');
-  const c=ensureConversationFromInvite(signal),pc=new RTCPeerConnection(getRtcConfig());
+  const c=ensureConversationFromInvite(signal);manualHandshakeUntil.set(c.id,Date.now()+120000);const pc=new RTCPeerConnection(getRtcConfig());
   pc.ondatachannel=e=>wire(pc,e.channel,c.id,signal.inviter&&signal.inviter.name||'Guest');
   await pc.setRemoteDescription(offer);await pc.setLocalDescription(await pc.createAnswer());await gatherCandidates(pc);
   const answer={app:'orbit-p2p',version:3,kind:'answer',inviteId:String(signal.inviteId||''),conversationId:c.id,answer:{type:pc.localDescription.type,sdp:pc.localDescription.sdp},peer:{id:state.userId,name:getName()}};
@@ -645,7 +765,7 @@ async function connectAnswer(answerText){
   let inviteId=String(signal.inviteId||'');let pending=pendingOffers.get(inviteId);
   if(!pending&&signal.conversationId){for(const [key,value] of pendingOffers.entries()){if(value.convId===signal.conversationId){inviteId=key;pending=value;break;}}}
   if(!pending)throw new Error('No matching invite is waiting on this device. Generate a new invite and try again.');
-  await pending.pc.setRemoteDescription(answer);pendingOffers.delete(inviteId);if(activeInviteId===inviteId)activeInviteId=null;
+  await pending.pc.setRemoteDescription(answer);pendingOffers.delete(inviteId);if(activeInviteId===inviteId)activeInviteId=null;manualHandshakeUntil.set(pending.convId,Date.now()+120000);
   const c=findConversation(pending.convId);if(c){if(signal.peer&&signal.peer.id)addMember(c,String(signal.peer.id),signal.peer.name||'Guest',true);addSystemMessage(c,'Invite accepted. Connecting…');openConversation(c.id);}
   return true;
 }
@@ -775,8 +895,10 @@ $('installedVersion').textContent=APP_VERSION;
 // Check once on startup, then periodically while online. Users always choose whether to download.
 setTimeout(()=>checkForUpdates(false),1800);
 setInterval(()=>{if(navigator.onLine)checkForUpdates(false);},6*60*60*1000);
+setInterval(()=>{const c=findConversation(activeId);if(c&&document.visibilityState==='visible')publishSignal(c,{kind:'presence',online:true,peerId:state.userId,name:getName()});scanReconnectCandidates();},10*60*1000);
+setInterval(scanReconnectCandidates,30000);
 hydrateFromDatabase();
 if(!window.RTCPeerConnection){$('welcome').querySelector('p').textContent='This browser does not support WebRTC. Try a recent version of Chrome, Firefox, Safari, or Edge.';}
 // Keep local presence accurate when the app returns to the foreground.
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){state.conversations.forEach(c=>{if(c.members[state.userId]){c.members[state.userId].online=true;c.members[state.userId].name=getName();}});if(activeId)updateConnectionStatus();}});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){state.conversations.forEach(c=>{if(c.members[state.userId]){c.members[state.userId].online=true;c.members[state.userId].name=getName();}});const current=findConversation(activeId);if(current){startSignaling(current);publishSignal(current,{kind:'presence',online:true,peerId:state.userId,name:getName()});}if(activeId)updateConnectionStatus();}});
 })();
