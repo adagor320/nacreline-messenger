@@ -13,7 +13,7 @@ Orbit is designed to run without Python or a separate installer on Chromebook, m
 
 ## Text chat and connections
 
-Create a direct message or group, then share an invite code. Text messages are relayed through the existing peer-to-peer WebRTC data-channel mesh. Orbit uses public STUN servers by default. A TURN server can be configured in connection settings when direct peer connections fail on a restrictive network.
+Create a direct message or group, then share an invite code. Text messages are relayed through the existing peer-to-peer WebRTC data-channel mesh. Orbit now uses ntfy.sh as a lightweight signaling and presence relay to help peers renegotiate after reopening the app. Chat messages and call media still travel over WebRTC peer connections. Because the signaling relay uses public topic names, connection metadata and SDP signaling may be visible to anyone who discovers the topic; do not treat signaling metadata as end-to-end private. Orbit uses public STUN servers by default. A TURN server can be configured in connection settings when direct peer connections fail on a restrictive network.
 
 ## Voice rooms
 
@@ -29,7 +29,7 @@ Video and audio media are sent directly between participants using WebRTC peer c
 
 For best results, use a recent Chrome, Edge, Firefox, or Safari browser with camera/microphone permission. If a local `file://` launch blocks media devices, use the browser's supported secure context (for example, localhost or HTTPS).
 
-The call panels use compact controls. **Leave voice chat** ends only the voice session; **Stop showing video** turns off the camera while keeping call audio active.
+The call controls now appear in a persistent lower-left dock inspired by Fluxer. Both people must use the updated app for automatic reconnect to work. The call panels use compact participant/video layouts. **Leave voice chat** ends only the voice session; **Stop showing video** turns off the camera while keeping call audio active.
 
 ## Updates
 
