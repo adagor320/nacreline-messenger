@@ -767,34 +767,19 @@ function toggleVideoMute(){
 }
 async function toggleVideoCamera(){
   const entry=findJoinedCall(videoByConversation);if(!entry)return;const {c,v}=entry;
+  if(v.screenTrack)await stopScreenShare(v);
   if(!v.cameraOff){
-    // Stop the camera device and detach the outbound video track, without ending call audio.
-    v.cameraOff=true;
-    const track=v.stream&&v.stream.getVideoTracks()[0];
-    if(track){
-      v.peers.forEach(rec=>{if(rec.videoSender)rec.videoSender.replaceTrack(null).catch(error=>console.warn('Could not pause video sender',error));});
-      try{track.stop();}catch(error){}
-      try{v.stream.removeTrack(track);}catch(error){}
-    }
+    v.cameraOff=true;const track=v.stream&&v.stream.getVideoTracks()[0];v.cameraTrack=null;
+    if(track){v.peers.forEach(rec=>{if(rec.videoSender)rec.videoSender.replaceTrack(null).catch(error=>console.warn('Could not pause video sender',error));});try{track.stop();}catch(error){}try{v.stream.removeTrack(track);}catch(error){}}
   }else{
     if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('Camera access is unavailable. Check browser camera permission.');
-    setVideoStatus('Starting camera…');
-    const camera=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:1280,max:1920},height:{ideal:720,max:1080},frameRate:{ideal:24,max:30}},audio:false});
-    const track=camera.getVideoTracks()[0];if(!track)throw new Error('No camera track was returned by the browser.');
-    if(!v.stream)v.stream=new MediaStream();
-    v.stream.addTrack(track);v.cameraOff=false;
-    const replacements=Array.from(v.peers.values()).filter(rec=>rec.videoSender).map(rec=>rec.videoSender.replaceTrack(track));
-    const results=await Promise.allSettled(replacements);
-    if(results.some(result=>result.status==='rejected'))console.warn('One or more video senders could not resume their camera track');
-    const local=v.tiles.get(state.userId),preview=local&&local.querySelector('video');
-    if(preview){preview.srcObject=null;preview.srcObject=v.stream;preview.play().catch(()=>{});}
+    setVideoStatus('Starting camera…');const camera=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:1280,max:1920},height:{ideal:720,max:1080},frameRate:{ideal:24,max:30}},audio:false});
+    const track=camera.getVideoTracks()[0];if(!track)throw new Error('No camera track was returned by the browser.');if(!v.stream)v.stream=new MediaStream();v.stream.addTrack(track);v.cameraTrack=track;v.cameraOff=false;v.previewStream=v.stream;
+    const replacements=Array.from(v.peers.values()).filter(rec=>rec.videoSender).map(rec=>rec.videoSender.replaceTrack(track));const results=await Promise.allSettled(replacements);if(results.some(result=>result.status==='rejected'))console.warn('One or more video senders could not resume their camera track');
+    const local=v.tiles.get(state.userId),preview=local&&local.querySelector('video');if(preview){preview.srcObject=null;preview.srcObject=v.stream;preview.play().catch(()=>{});}
   }
-  applyVideoMediaState(v);videoParticipant(v,state.userId,getName(),v.muted,v.cameraOff);
-  sendVideoBroadcast(c,{kind:'video-state',roomId:v.roomId,peerId:state.userId,muted:v.muted,cameraOff:v.cameraOff});
-  setVideoStatus(v.cameraOff?'Your video is off. You are still connected to call audio.':'Your video is on.');
-  renderVideoPanel();
+  applyVideoMediaState(v);videoParticipant(v,state.userId,getName(),v.muted,v.cameraOff);sendVideoBroadcast(c,{kind:'video-state',roomId:v.roomId,peerId:state.userId,muted:v.muted,cameraOff:v.cameraOff});setVideoStatus(v.cameraOff?'Your video is off. You are still connected to call audio.':'Your video is on.');renderVideoPanel();
 }
-
 function updateConversationActivity(c){c.updatedAt=Date.now();state.updatedAt=Date.now();if(activeId===c.id){renderMembers();updateConnectionStatus();}renderSidebar();}
 function signalingTopic(c){return 'orbit-'+String(c.id||'').replace(/[^A-Za-z0-9_-]/g,'').slice(0,48)+'-r';}
 async function publishSignal(c,packet,keepalive){
@@ -1181,6 +1166,8 @@ function updateCreateLabel(){$('createNameLabel').textContent=selectedType==='gr
 function createAndInvite(){const name=escName($('createName').value,48);const c=createConversation(selectedType,name);closeModal('createModal');openInvite(c);}
 function openInvite(c){const conv=c||findConversation(activeId);if(!conv)return;activeId=conv.id;$('inviteOut').textContent='Your invite code will appear here.';$('answerInput').value='';$('copyInviteBtn').disabled=true;$('inviteStatus').textContent='';$('connectStatus').textContent='';const server=conv.serverId?findServer(conv.serverId):null;$('serverStaticCodeWrap').classList.toggle('hidden',!server);if(server){$('serverStaticCodeValue').textContent=server.joinCode||'Not available';startServerJoinListener(server);}showModal('inviteModal');}
 function loadTurnFields(){try{const t=JSON.parse(localStorage.getItem(TURN_KEY)||'null');if(t){$('turnUrl').value=t.urls||'';$('turnUser').value=t.username||'';$('turnPass').value=t.credential||'';}}catch(e){}}
+function loadSettingsFields(){const settings=normalizeSettings(state.settings);$('themeSelect').value=settings.theme;$('accentColor').value=settings.accent;$('densitySelect').value=settings.density;$('fontScaleSelect').value=settings.fontScale;$('desktopNotifications').checked=settings.notifications;$('mentionsOnly').checked=settings.mentionsOnly;$('notificationSound').checked=settings.notificationSound;$('notificationPermissionStatus').textContent=('Notification'in window)?'Browser permission: '+Notification.permission:'Desktop notifications are not supported in this browser.';}
+function saveSettingsFields(){state.settings=normalizeSettings({theme:$('themeSelect').value,accent:$('accentColor').value,density:$('densitySelect').value,fontScale:$('fontScaleSelect').value,notifications:$('desktopNotifications').checked,mentionsOnly:$('mentionsOnly').checked,notificationSound:$('notificationSound').checked});applySettings();saveState();showToast('Appearance and notification settings saved');}
 
 // GitHub-backed updater. ZIP downloads keep index.html, styles.css, and app.js in sync.
 function compareVersions(a,b){
@@ -1242,6 +1229,8 @@ $('welcomeJoin').onclick=()=>showModal('joinModal');$('joinBtn').onclick=()=>sho
 document.querySelectorAll('[data-type]').forEach(b=>b.addEventListener('click',()=>{selectedType=b.dataset.type;document.querySelectorAll('.type-option').forEach(x=>x.classList.toggle('active',x===b));updateCreateLabel();}));
 $('createConfirm').onclick=createAndInvite;$('search').addEventListener('input',renderSidebar);
 $('messageForm').addEventListener('submit',e=>{e.preventDefault();sendMessage($('messageInput').value);});
+$('attachBtn').onclick=()=>$('attachmentInput').click();
+$('attachmentInput').onchange=async()=>{try{await sendFiles($('attachmentInput').files);}catch(error){showToast(error.message||'Could not attach these files.');$('attachmentInput').value='';}};
 $('messageInput').addEventListener('input',resizeComposer);
 $('messageInput').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendMessage($('messageInput').value);}});
 $('makeInviteBtn').onclick=async()=>{try{$('inviteStatus').textContent='Creating invite…';const c=findConversation(activeId);const code=await makeInvite(c);$('inviteOut').textContent=code;$('copyInviteBtn').disabled=false;$('inviteStatus').textContent='Invite ready. Send it to the person you want to add.';}catch(e){$('inviteStatus').textContent=e.message||'Could not create invite.';}};
@@ -1251,16 +1240,20 @@ $('shortCodeBtn').onclick=async()=>{try{$('inviteStatus').textContent='Creating 
 $('makeReplyBtn').onclick=async()=>{try{$('joinStatus').textContent='Preparing reply…';const reply=await createReply($('joinInviteInput').value);$('replyOut').textContent=reply;$('copyReplyBtn').disabled=false;$('joinStatus').textContent='Reply ready. Copy it and send it back to the inviter.';}catch(e){$('joinStatus').textContent=e.message||'Could not create a reply.';}};
 $('copyReplyBtn').onclick=()=>copyText($('replyOut').textContent);
 $('joinShortBtn').onclick=async()=>{try{$('joinStatus').textContent='Looking up short code…';await joinShortCode($('shortJoinInput').value);$('joinStatus').textContent='Reply sent. The conversation is ready when the inviter connects.';showToast('Joined — connecting…');closeModal('joinModal');}catch(e){$('joinStatus').textContent=e.message||'Could not join with that code.';}};
+$('joinStaticServerBtn').onclick=async()=>{try{$('joinStatus').textContent='Requesting a fresh connection from the server owner…';await joinStaticServerCode($('staticServerCodeInput').value);$('joinStatus').textContent='Join response sent. The owner must be online to finish the connection.';closeModal('joinModal');}catch(e){$('joinStatus').textContent=e.message||'Could not join with that code.';}};
+$('copyStaticServerCodeBtn').onclick=()=>copyText($('serverStaticCodeValue').textContent);
 $('saveTurnBtn').onclick=()=>{try{localStorage.setItem(TURN_KEY,JSON.stringify({urls:$('turnUrl').value,username:$('turnUser').value,credential:$('turnPass').value}));showToast('TURN settings saved');}catch(e){showToast('Could not save TURN settings');}};
-$('settingsBtn').onclick=()=>{updateIdentity();loadTurnFields();$('settingsVersion').textContent=`Orbit version ${APP_VERSION} · update checks are automatic when online.`;showModal('settingsModal');};
+$('settingsBtn').onclick=()=>{updateIdentity();loadTurnFields();loadSettingsFields();$('settingsVersion').textContent=`Orbit version ${APP_VERSION} · update checks are automatic when online.`;showModal('settingsModal');};
+$('applySettingsBtn').onclick=saveSettingsFields;$('enableNotificationsBtn').onclick=()=>requestNotificationPermission().then(loadSettingsFields);
 $('voiceBtn').onclick=()=>{const joined=findJoinedCall(voiceByConversation);if(joined){if(activeId!==joined.c.id)openConversation(joined.c.id);$('voicePanel').scrollIntoView({behavior:'smooth',block:'nearest'});return;}const c=findConversation(activeId);if(!c)return;joinVoice(c).catch(error=>{setVoiceStatus(error.message||'Could not join voice.');showToast(error.message||'Could not join voice.');});};
 $('videoBtn').onclick=()=>{const joined=findJoinedCall(videoByConversation);if(joined){if(joined.v.watchOnly){const c=joined.c;leaveVideo(c);if(activeId!==c.id)openConversation(c.id);joinVideo(c).catch(error=>{setVideoStatus(error.message||'Could not go live.');showToast(error.message||'Could not go live.');});}else{if(activeId!==joined.c.id)openConversation(joined.c.id);$('videoPanel').scrollIntoView({behavior:'smooth',block:'nearest'});}return;}const c=findConversation(activeId);if(!c)return;joinVideo(c).catch(error=>{setVideoStatus(error.message||'Could not start video.');showToast(error.message||'Could not start video.');});};
 $('videoJoinBtn').onclick=()=>{const c=findConversation(activeId);watchVideo(c).catch(error=>{setVideoStatus(error.message||'Could not watch this stream.');showToast(error.message||'Could not watch this stream.');});};
+$('videoShareBtn').onclick=()=>{const entry=findJoinedCall(videoByConversation);if(!entry)return;shareScreen(entry.c).catch(error=>{setVideoStatus(error.message||'Could not share screen.');showToast(error.message||'Could not share screen.');});};
 $('videoMuteBtn').onclick=toggleVideoMute;$('videoCameraBtn').onclick=()=>toggleVideoCamera().catch(error=>{setVideoStatus(error.message||'Could not change camera.');showToast(error.message||'Could not change camera.');});$('videoLeaveBtn').onclick=()=>{const joined=findJoinedCall(videoByConversation);if(joined)leaveVideo(joined.c);};
 $('voiceJoinBtn').onclick=()=>{const c=findConversation(activeId);joinVoice(c).catch(error=>{setVoiceStatus(error.message||'Could not join voice.');showToast(error.message||'Could not join voice.');});};
 $('voiceMuteBtn').onclick=toggleVoiceMute;$('voiceDeafenBtn').onclick=toggleVoiceDeafen;$('voiceLeaveBtn').onclick=()=>{const joined=findJoinedCall(voiceByConversation);if(joined)leaveVoice(joined.c);};
 $('checkUpdateBtn').onclick=()=>checkForUpdates(true);$('settingsCheckUpdateBtn').onclick=()=>checkForUpdates(true);$('checkAgainBtn').onclick=()=>checkForUpdates(true);$('downloadUpdateBtn').onclick=downloadAvailableUpdate;
-$('renameBtn').onclick=()=>{updateIdentity();showModal('settingsModal');$('profileName').focus();};
+$('renameBtn').onclick=()=>{updateIdentity();loadSettingsFields();showModal('settingsModal');$('profileName').focus();};
 $('saveProfileBtn').onclick=()=>{state.name=escName($('profileName').value,20)||'Guest';Object.values(state.conversations).forEach(()=>{});state.conversations.forEach(c=>{if(c.members[state.userId])c.members[state.userId].name=state.name;});try{localStorage.setItem(NAME_KEY,state.name);}catch(e){}saveState();updateIdentity();renderMembers();closeModal('settingsModal');showToast('Display name saved');};
 $('backupBtn').onclick=exportBackup;$('settingsExportBtn').onclick=exportBackup;$('settingsImportBtn').onclick=()=>$('backupFile').click();
 $('backupFile').onchange=async()=>{const file=$('backupFile').files[0];if(!file)return;try{await importBackup(file);closeModal('settingsModal');showToast('Backup imported');}catch(e){showToast(e.message||'Import failed');}finally{$('backupFile').value='';}};
