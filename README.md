@@ -23,7 +23,7 @@ Server invites include the channel directory. Each server also has a reusable 10
 
 The server creator's browser is the **master for server metadata**: it keeps the authoritative copy of the server name, channel list, roles and ban list in its own local browser storage. Members request the current metadata from the owner when they connect; requests and owner responses can be relayed across the connected peer mesh. Each member keeps a local cached copy for use while the owner is offline. This is not a hosted database: the owner's browser is not always online, members cannot get new metadata updates when it is offline, and chat history is not stored centrally.
 
-Server roles include **owner**, **admin**, **moderator** and **member**. The owner can assign roles and permanently ban members; admins and moderators can kick, temporarily ban (from 1 minute to 7 days), and mute/unmute members. A timed mute blocks server messages and voice/video participation until it expires. These are cooperative client-side controls, not tamper-proof moderation: metadata and role messages are accepted from the claimed owner/role identity but are not cryptographically signed, and this P2P app has no trusted server that can enforce permissions against a modified or malicious client. There are no server-side audit logs or account authentication.
+Server roles include **owner**, **admin**, **moderator** and **member**. The owner can assign roles and permanently ban members; admins and moderators can kick, temporarily ban (from 1 minute to 7 days), unban permanent or temporary bans, and mute/unmute members. A timed mute blocks server messages and voice/video participation until it expires. These are cooperative client-side controls, not tamper-proof moderation: metadata and role messages are accepted from the claimed owner/role identity but are not cryptographically signed, and this P2P app has no trusted server that can enforce permissions against a modified or malicious client. There are no server-side audit logs or account authentication.
 
 Nacreline server spaces are peer-to-peer groups, not always-on hosted servers. Members need to be online to exchange messages and media. There is no central message database, guaranteed offline delivery, or SFU. Voice and video still use peer-to-peer mesh connections, so device and bandwidth use increase as more people join media rooms.
 
@@ -66,7 +66,7 @@ The app checks [version.json](version.json) at startup and periodically while on
 
 Extract the new ZIP into a new folder. Keep `index.html`, `nacreline.css`, and `nacreline.js` together, then open the new `index.html`. Your chat history remains in browser storage, but export a backup before changing devices or clearing browser data.
 
-Configured GitHub repository: [adagor320/p2p-messenger](https://github.com/adagor320/p2p-messenger), branch `main`. The project is branded **Nacreline Messenger**; the repository URL keeps this existing slug until it is renamed in GitHub repository settings.
+GitHub repository: [adagor320/nacreline-messenger](https://github.com/adagor320/nacreline-messenger), branch `main`.
 
 ## Data and privacy
 
