@@ -1,6 +1,6 @@
 {
-  "version": "2.4.1",
+  "version": "2.5.0",
   "file": "Orbit-legacy.html",
   "packageUrl": "https://github.com/adagor320/p2p-messenger/archive/refs/heads/main.zip",
-  "releaseNotes": "Separate Go live from Watch stream. Watching is receive-only and does not request camera or microphone permission. Add receive-only WebRTC negotiation for viewers and separate Stop watching controls."
+  "releaseNotes": "Add Fluxer-style server spaces with separate text, voice, and video channels. Create servers and channels, share server invites with the channel directory, and route channel messages and media signaling over a shared peer-to-peer server connection. Persist server layouts in local history and backups."
 }
