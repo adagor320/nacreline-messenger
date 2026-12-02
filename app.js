@@ -652,6 +652,7 @@ function updateConversationActivity(c){c.updatedAt=Date.now();state.updatedAt=Da
 function signalingTopic(c){return 'orbit-'+String(c.id||'').replace(/[^A-Za-z0-9_-]/g,'').slice(0,48)+'-r';}
 async function publishSignal(c,packet,keepalive){
   if(!c||!c.id)return false;
+  c=getTransportConversation(c)||c;
   const envelope={app:'orbit-p2p',conversationId:c.id,sentAt:Date.now(),fromId:state.userId,fromName:getName(),...packet};
   try{
     const response=await fetch(NTFY+signalingTopic(c)+'?cache=no&firebase=no',{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify(envelope),keepalive:!!keepalive});
@@ -660,6 +661,7 @@ async function publishSignal(c,packet,keepalive){
 }
 function startSignaling(c){
   if(!c||!window.EventSource)return;
+  c=getTransportConversation(c)||c;
   const existing=signalSources.get(c.id);if(existing&&existing.readyState!==2)return;
   try{
     const source=new EventSource(NTFY+signalingTopic(c)+'/sse');signalSources.set(c.id,source);
@@ -751,7 +753,7 @@ async function acceptReconnectOffer(c,packet){
   if(!sent)throw new Error('The signaling service did not accept the reconnect answer.');
 }
 function scanReconnectCandidates(){
-  const c=findConversation(activeId);if(!c)return;
+  const selected=findConversation(activeId);if(!selected)return;const c=getTransportConversation(selected)||selected;
   const now=Date.now();
   presenceSeenAt.forEach((seenAt,key)=>{
     if(!key.startsWith(c.id+'|')||now-seenAt<75*60*1000)return;
@@ -762,12 +764,41 @@ function scanReconnectCandidates(){
 }
 function handlePacket(c,peer,packet){
   if(!packet||typeof packet!=='object')return;
+  if(packet.channelId&&packet.channelId!==c.id){
+    const target=findConversation(String(packet.channelId));
+    if(target&&c.serverId&&target.serverId===c.serverId){handlePacket(target,peer,packet);return;}
+  }
+  if(packet.kind==='server-manifest'&&packet.server){
+    const route=String(packet.server.id||'')+'|'+String(packet.routeId||'');
+    if(!packet.routeId||!seenServerRoutes.has(route)){
+      if(packet.routeId)seenServerRoutes.add(route);
+      const server=upsertServerManifest(packet.server);
+      if(server){saveState();renderSidebar();broadcast(server.transportId,{...packet,routeId:packet.routeId||makeId()},peer);}
+    }
+    return;
+  }
+  if(packet.kind==='server-sync'&&packet.server){
+    const server=upsertServerManifest(packet.server);
+    if(server&&Array.isArray(packet.channels)){
+      packet.channels.forEach(item=>{
+        const target=findConversation(String(item.id||''));if(!target)return;
+        const known=new Set(target.messages.map(message=>message.id));
+        (Array.isArray(item.messages)?item.messages.slice(-300):[]).forEach(message=>{
+          if(!message||!message.id||known.has(String(message.id))||typeof message.text!=='string')return;
+          known.add(String(message.id));target.messages.push({id:String(message.id),senderId:String(message.senderId||''),name:escName(message.name,32)||'Guest',text:String(message.text).slice(0,4000),ts:Number(message.ts)||Date.now(),system:!!message.system});
+        });
+        target.messages=target.messages.slice(-1500);
+      });
+      saveState();renderSidebar();if(activeServerId===server.id&&activeId&&findConversation(activeId))renderMessages();
+    }
+    return;
+  }
   if(typeof packet.kind==='string'&&packet.kind.startsWith('video-')){handleVideoPacket(c,peer,packet);return;}
   if(typeof packet.kind==='string'&&packet.kind.startsWith('voice-')){handleVoicePacket(c,peer,packet);return;}
   if(packet.kind==='hello'){
     const id=String(packet.peerId||'');if(!id||id===state.userId)return;
     const isDirect=packet.direct===true;
-    const isNew=addMember(c,id,packet.name||'Guest',true);presenceSeenAt.set(c.id+'|'+id,Date.now());
+    const isNew=addMember(c,id,packet.name||'Guest',true);if(c.serverId)addServerMember(c.serverId,id,packet.name||'Guest',true);presenceSeenAt.set(c.id+'|'+id,Date.now());
     if(isDirect){peer.remoteId=id;peer.remoteName=escName(packet.name,32)||'Guest';}
     if(isNew)addSystemMessage(c,(escName(packet.name,32)||'Someone')+' joined the conversation.');else{saveState();if(activeId===c.id)renderMembers();}
     const routeId=String(packet.routeId||makeId());
@@ -777,7 +808,7 @@ function handlePacket(c,peer,packet){
   if(packet.kind==='member-left'){
     const id=String(packet.peerId||'');if(!id||id===state.userId)return;
     const routeId=String(packet.routeId||makeId());
-    if(!seenRoutes.has(c.id+'|'+routeId)){seenRoutes.add(c.id+'|'+routeId);presenceSeenAt.delete(c.id+'|'+id);if(c.members[id]&&!getOpenPeers(c.id).some(p=>p!==peer&&p.remoteId===id))c.members[id].online=false;saveState();if(activeId===c.id)renderMembers();broadcast(c.id,{kind:'member-left',peerId:id,routeId},peer);}
+    if(!seenRoutes.has(c.id+'|'+routeId)){seenRoutes.add(c.id+'|'+routeId);presenceSeenAt.delete(c.id+'|'+id);if(c.serverId)addServerMember(c.serverId,id,c.members[id]?.name||'Guest',false);if(c.members[id]&&!getOpenPeers(c.id).some(p=>p!==peer&&p.remoteId===id))c.members[id].online=false;saveState();if(activeId===c.id)renderMembers();broadcast(c.id,{kind:'member-left',peerId:id,routeId},peer);}
     return;
   }
   if(packet.kind==='metadata'&&packet.conversation){
@@ -796,7 +827,7 @@ function handlePacket(c,peer,packet){
     const id=String(packet.id||makeId());if(c.messages.some(m=>m.id===id))return;
     const m={id,senderId:String(packet.senderId||''),name:escName(packet.name,32)||'Guest',text:String(packet.text).slice(0,4000),ts:Number(packet.ts)||Date.now(),system:false};
     if(m.senderId===state.userId)return;
-    c.messages.push(m);if(c.messages.length>1500)c.messages=c.messages.slice(-1500);c.updatedAt=Date.now();saveState();if(activeId===c.id)renderMessages();renderSidebar();broadcast(c.id,{kind:'message',...m},peer);
+    c.messages.push(m);if(c.messages.length>1500)c.messages=c.messages.slice(-1500);c.updatedAt=Date.now();saveState();if(activeId===c.id)renderMessages();renderSidebar();broadcast(c.id,{kind:'message',channelId:c.id,...m},peer);
   }
 }
 function wire(pc,dc,convId,remoteName){
@@ -808,7 +839,10 @@ function wire(pc,dc,convId,remoteName){
     if(peer.reconnectKey)pendingReconnects.delete(peer.reconnectKey);
     publishSignal(current,{kind:'presence',online:true,peerId:state.userId,name:getName()});
     const myMember=current.members[state.userId];if(myMember){myMember.name=getName();myMember.online=true;}
-    if(current.messages.length)sendPacket(peer,{kind:'sync',messages:current.messages.slice(-300)});
+    if(current.serverId){
+      const server=findServer(current.serverId);
+      if(server)sendPacket(peer,{kind:'server-sync',server:getServerManifest(server),channels:state.conversations.filter(channel=>channel.serverId===server.id).map(channel=>({id:channel.id,messages:channel.messages.slice(-300)}))});
+    }else if(current.messages.length)sendPacket(peer,{kind:'sync',messages:current.messages.slice(-300)});
     updateConversationActivity(current);if(activeId===convId)updateConnectionStatus();
   };
   dc.onmessage=e=>{let packet;try{packet=JSON.parse(e.data);}catch(err){return;}const current=findConversation(convId);if(current)handlePacket(current,peer,packet);};
@@ -872,7 +906,7 @@ function sendMessage(text){
   const c=findConversation(activeId);if(!c)return;const value=String(text||'').trim();if(!value)return;
   const msg={id:makeId(),senderId:state.userId,name:getName(),text:value.slice(0,4000),ts:Date.now(),system:false};
   c.messages.push(msg);if(c.messages.length>1500)c.messages=c.messages.slice(-1500);c.updatedAt=Date.now();saveState();renderMessages();renderSidebar();
-  broadcast(c.id,{kind:'message',...msg});$('messageInput').value='';resizeComposer();
+  broadcast(c.id,{kind:'message',channelId:c.id,...msg});$('messageInput').value='';resizeComposer();
   if(!getOpenPeers(c.id).length)setStatus('Saved locally · waiting for peers');else updateConnectionStatus();
 }
 function resizeComposer(){const t=$('messageInput');t.style.height='auto';t.style.height=Math.min(t.scrollHeight,140)+'px';}
