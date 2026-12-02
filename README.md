@@ -15,6 +15,14 @@ Orbit is designed to run without Python or a separate installer on Chromebook, m
 
 Create a direct message or group, then share an invite code. Text messages are relayed through the existing peer-to-peer WebRTC data-channel mesh. Orbit now uses ntfy.sh as a lightweight signaling and presence relay to help peers renegotiate after reopening the app. Chat messages and call media still travel over WebRTC peer connections. Because the signaling relay uses public topic names, connection metadata and SDP signaling may be visible to anyone who discovers the topic; do not treat signaling metadata as end-to-end private. Signal messages are sent with relay caching and Firebase forwarding disabled. Orbit uses public STUN servers by default. A TURN server can be configured in connection settings when direct peer connections fail on a restrictive network.
 
+## Server spaces and channels
+
+Create a server from the **Server Spaces** area in the left sidebar. New servers start with a **# general** text channel, a **Lounge** voice channel, and a **Stage** video channel. Use the **＋** beside the channel heading to add more text, voice, or video channels.
+
+Use **Invite** while viewing any channel in a server to create an invite that includes the server name and its channel directory. People who join receive the same channels. New channel directories are shared with online server members, and server channel messages keep separate histories. Exported backups include server and channel metadata.
+
+Orbit server spaces are peer-to-peer groups, not always-on hosted servers. The server directory is replicated between members; a shared WebRTC data-channel connection carries traffic for the server's channels, while channel histories and voice/video rooms remain separate. Members need to be online to exchange messages and media. There is no central server retaining messages for offline users, and this version does not include server roles, moderation permissions, or guaranteed offline delivery. Voice and video still use peer-to-peer mesh connections, so device and bandwidth use increase as more people join media rooms.
+
 ## Voice rooms
 
 Open a conversation and select **Voice**. The browser asks for microphone permission. Participants can join the same voice room, mute their microphones, deafen playback, and use **Leave voice chat** to leave voice independently of text chat.
