@@ -949,7 +949,7 @@ function handlePacket(c,peer,packet){
     if(!server||!route)return;
     const routeKey=server.id+'|'+route;if(seenServerMasterRequests.has(routeKey))return;seenServerMasterRequests.add(routeKey);
     if(server.ownerId===state.userId){const response={kind:'server-sync',server:getServerManifest(server),ownerId:state.userId,routeId:route};sendPacket(peer,response);broadcast(server.transportId,response,peer);}
-    else broadcast(server.transportId,{...packet},peer);
+    else{if(String(packet.requesterId||'')===server.ownerId&&canManageServer(server,state.userId))sendPacket(peer,{kind:'server-manifest',server:getServerManifest(server),issuerId:state.userId,routeId:makeId()});broadcast(server.transportId,{...packet},peer);}
     return;
   }
   if(packet.kind==='server-role'){
