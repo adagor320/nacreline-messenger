@@ -434,7 +434,8 @@ function mergeConversationTombstones(c,messageIds,attachmentIds){
   if(!c)return false;
   const beforeMessages=(c.deletedMessages||[]).length,beforeFiles=(c.deletedAttachments||[]).length;
   const messageSet=new Set([...(c.deletedMessages||[]),...(Array.isArray(messageIds)?messageIds.map(String):[])]);
-  const fileSet=new Set([...(c.deletedAttachments||[]),...(Array.isArray(attachmentIds)?attachmentIds.map(String):[])]);
+  const priorFileSet=new Set(c.deletedAttachments||[]);
+  const fileSet=new Set([...priorFileSet,...(Array.isArray(attachmentIds)?attachmentIds.map(String):[])]);
   const removedFiles=new Set();
   c.messages=(c.messages||[]).filter(message=>{
     if(messageSet.has(String(message.id||''))){(message.attachments||[]).forEach(file=>{if(file&&file.id)removedFiles.add(String(file.id));});return false;}
@@ -445,7 +446,8 @@ function mergeConversationTombstones(c,messageIds,attachmentIds){
   });
   c.deletedMessages=Array.from(messageSet).slice(-5000);
   c.deletedAttachments=Array.from(new Set([...fileSet,...removedFiles])).slice(-10000);
-  c.deletedAttachments.forEach(fileId=>{void removeAttachmentBlob(fileId);incomingAttachments.delete(c.id+'|'+fileId);});
+  const cleanupIds=new Set([...removedFiles,...Array.from(fileSet).filter(fileId=>!priorFileSet.has(fileId))]);
+  cleanupIds.forEach(fileId=>{void removeAttachmentBlob(fileId);incomingAttachments.delete(c.id+'|'+fileId);});
   return messageSet.size!==beforeMessages||fileSet.size!==beforeFiles||removedFiles.size>0;
 }
 function deleteMessage(c,messageId,remoteIssuer){
@@ -1276,13 +1278,13 @@ function handlePacket(c,peer,packet){
   }
   if(packet.kind==='server-channel-sync'&&packet.channel){
     const target=findConversation(String(packet.channel.id||''));if(!target||!target.serverId)return;const targetServer=findServer(target.serverId);if(targetServer&&isServerBanned(targetServer,state.userId))return;
-    const tombstonesChanged=mergeConversationTombstones(target,packet.channel.deletedMessages,packet.channel.deletedAttachments);
+    mergeConversationTombstones(target,packet.channel.deletedMessages,packet.channel.deletedAttachments);
     const known=new Set(target.messages.map(message=>message.id));
     (Array.isArray(packet.channel.messages)?packet.channel.messages.slice(-8):[]).forEach(message=>{
       if(!message||!message.id||known.has(String(message.id))||(target.deletedMessages||[]).includes(String(message.id))||typeof message.text!=='string')return;
       known.add(String(message.id));target.messages.push({id:String(message.id),senderId:String(message.senderId||''),name:escName(message.name,32)||'Guest',text:String(message.text||'').slice(0,4000),ts:Number(message.ts)||Date.now(),system:!!message.system,attachments:Array.isArray(message.attachments)?message.attachments.slice(0,4).filter(file=>!(target.deletedAttachments||[]).includes(String(file.id))):[]});
     });
-    target.messages=target.messages.slice(-1500);if(tombstonesChanged||true)saveState();renderSidebar();
+    target.messages=target.messages.slice(-1500);saveState();renderSidebar();
     if(activeId===target.id)renderMessages();
     return;
   }
@@ -1366,7 +1368,7 @@ function wire(pc,dc,convId,remoteName){
       const server=findServer(current.serverId);
       if(server){
         sendPacket(peer,{kind:'server-master-request',serverId:server.id,requesterId:state.userId,routeId:makeId()});
-        state.conversations.filter(channel=>channel.serverId===server.id&&channel.messages.length).forEach(channel=>{
+        state.conversations.filter(channel=>channel.serverId===server.id&&(channel.messages.length||(channel.deletedMessages||[]).length||(channel.deletedAttachments||[]).length)).forEach(channel=>{
           sendPacket(peer,{kind:'server-channel-sync',channel:{id:channel.id,messages:channel.messages.slice(-8),deletedMessages:channel.deletedMessages||[],deletedAttachments:channel.deletedAttachments||[]}});
         });
         state.conversations.filter(channel=>channel.serverId===server.id).forEach(channel=>syncAttachments(peer,channel,8).catch(error=>console.warn('Attachment sync failed',error)));
