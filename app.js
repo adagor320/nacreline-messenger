@@ -23,6 +23,7 @@ let pendingOffers = new Map();
 let activeInviteId = null;
 let signalSources = new Map();
 let presenceSeenAt = new Map();
+let presenceReplies = new Map();
 let pendingReconnects = new Map();
 let reconnectAttempts = new Map();
 let manualHandshakeUntil = new Map();
@@ -609,7 +610,7 @@ async function handlePersistentSignal(c,packet){
   const fromId=String(packet.fromId||'');if(!fromId||fromId===state.userId)return;
   if(packet.kind==='presence'){
     markPresence(c,fromId,packet.fromName||packet.name||'Guest',packet.online===true);
-    if(packet.online===true){if(activeId===c.id)updateConnectionStatus();await maybeStartReconnectOffer(c,{id:fromId,name:packet.fromName||packet.name||'Guest'});}
+    if(packet.online===true){const key=c.id+'|'+fromId,now=Date.now();if(now-(presenceReplies.get(key)||0)>60000){presenceReplies.set(key,now);publishSignal(c,{kind:'presence',online:true,peerId:state.userId,name:getName(),reply:true});}if(activeId===c.id)updateConnectionStatus();await maybeStartReconnectOffer(c,{id:fromId,name:packet.fromName||packet.name||'Guest'});}
     return;
   }
   if(packet.targetId&&packet.targetId!==state.userId)return;
@@ -674,7 +675,7 @@ function scanReconnectCandidates(){
   presenceSeenAt.forEach((seenAt,key)=>{
     if(!key.startsWith(c.id+'|')||now-seenAt<24*60*1000)return;
     const id=key.slice(c.id.length+1);
-    if(c.members[id]&&c.members[id].online){c.members[id].online=false;presenceSeenAt.delete(key);saveState();if(activeId===c.id)renderMembers();}
+    if(c.members[id]&&c.members[id].online&&!getOpenPeers(c.id).some(peer=>peer.remoteId===id)){c.members[id].online=false;presenceSeenAt.delete(key);saveState();if(activeId===c.id)renderMembers();}
   });
   Object.values(c.members).filter(member=>member.id!==state.userId&&member.online).forEach(member=>maybeStartReconnectOffer(c,member));
 }
@@ -895,7 +896,7 @@ $('installedVersion').textContent=APP_VERSION;
 // Check once on startup, then periodically while online. Users always choose whether to download.
 setTimeout(()=>checkForUpdates(false),1800);
 setInterval(()=>{if(navigator.onLine)checkForUpdates(false);},6*60*60*1000);
-setInterval(()=>{const c=findConversation(activeId);if(c&&document.visibilityState==='visible')publishSignal(c,{kind:'presence',online:true,peerId:state.userId,name:getName()});scanReconnectCandidates();},10*60*1000);
+setInterval(()=>{if(document.visibilityState==='visible')signalSources.forEach((source,convId)=>{if(source&&source.readyState!==2){const c=findConversation(convId);if(c)publishSignal(c,{kind:'presence',online:true,peerId:state.userId,name:getName()});}});scanReconnectCandidates();},10*60*1000);
 setInterval(scanReconnectCandidates,30000);
 hydrateFromDatabase();
 if(!window.RTCPeerConnection){$('welcome').querySelector('p').textContent='This browser does not support WebRTC. Try a recent version of Chrome, Firefox, Safari, or Edge.';}
