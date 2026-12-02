@@ -9,7 +9,7 @@ const ID_KEY = 'orbit-p2p-user-id';
 const NTFY = 'https://ntfy.sh/';
 const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 // Auto-updates are read from this public GitHub repository. Bump version.json with each release.
-const APP_VERSION = '2.3.1';
+const APP_VERSION = '2.3.2';
 const UPDATE_OWNER = 'adagor320';
 const UPDATE_REPO = 'p2p-messenger';
 const UPDATE_BRANCH = 'main';
@@ -221,7 +221,8 @@ function renderVoicePanel(){
   });
   $('voiceJoinBtn').classList.toggle('hidden',v.joined);$('voiceMuteBtn').classList.toggle('hidden',!v.joined);$('voiceDeafenBtn').classList.toggle('hidden',!v.joined);$('voiceLeaveBtn').classList.toggle('hidden',!v.joined);
   $('voiceMuteBtn').textContent=v.muted?'Unmute mic':'Mute mic';$('voiceMuteBtn').setAttribute('aria-pressed',String(v.muted));
-  $('voiceDeafenBtn').textContent=v.deafened?'Undeafen':'Deafen';$('voiceDeafenBtn').setAttribute('aria-pressed',String(v.deafened));
+  $('voiceDeafenBtn').textContent=v.deafened?'Turn sound on':'Deafen';$('voiceDeafenBtn').setAttribute('aria-pressed',String(v.deafened));
+  $('voiceLeaveBtn').textContent='Leave voice chat';$('voiceLeaveBtn').title='Leave voice chat without leaving text messages';
   $('voiceJoinBtn').textContent=people.length?'Join voice':'Start voice';
 }
 function applyVoiceAudio(v){
@@ -345,9 +346,10 @@ function ensureVideoTile(v,id,name,local){
   }
   const label=tile.querySelector('.video-name');if(label)label.textContent=local?'You':(name||'Guest');
   const video=tile.querySelector('video');
-  if(local&&video&&v.stream&&video.srcObject!==v.stream){video.srcObject=v.stream;video.play().catch(()=>{});tile.classList.add('has-video');}
+  if(local&&video&&v.stream&&video.srcObject!==v.stream){video.srcObject=v.stream;video.play().catch(()=>{});tile.classList.toggle('has-video',v.stream.getVideoTracks().length>0);}
   const off=local?v.cameraOff:!!(v.participants[id]&&v.participants[id].cameraOff);
   tile.classList.toggle('camera-off',off);
+  if(local)tile.classList.toggle('has-video',!!(v.stream&&v.stream.getVideoTracks().length));
   return tile;
 }
 function renderVideoPanel(){
@@ -368,14 +370,16 @@ function renderVideoPanel(){
   $('videoCameraBtn').classList.toggle('hidden',!v.joined);
   $('videoLeaveBtn').classList.toggle('hidden',!v.joined);
   $('videoMuteBtn').textContent=v.muted?'Unmute mic':'Mute mic';
-  $('videoCameraBtn').textContent=v.cameraOff?'Turn camera on':'Turn camera off';
+  $('videoCameraBtn').textContent=v.cameraOff?'Show my video':'Stop showing video';
+  $('videoCameraBtn').title=v.cameraOff?'Turn your camera back on':'Stop sending your camera while staying in the call';
+  $('videoLeaveBtn').textContent='Leave video call';$('videoLeaveBtn').title='Leave the video call';
   $('videoMuteBtn').setAttribute('aria-pressed',String(v.muted));
   $('videoCameraBtn').setAttribute('aria-pressed',String(v.cameraOff));
   $('videoJoinBtn').textContent=people.length?'Join video':'Start video';
 }
 function setVideoStatus(message){$('videoStatus').textContent=message;}
 function applyVideoMediaState(v){
-  if(v.stream){v.stream.getAudioTracks().forEach(track=>{track.enabled=!v.muted;});v.stream.getVideoTracks().forEach(track=>{track.enabled=!v.cameraOff;});}
+  if(v.stream)v.stream.getAudioTracks().forEach(track=>{track.enabled=!v.muted;});
   const tile=v.tiles.get(state.userId);if(tile)tile.classList.toggle('camera-off',!!v.cameraOff);
 }
 function closeVideoPeer(v,remoteId){
@@ -395,8 +399,9 @@ function closeVideoState(v,stopTracks){
 function createVideoPeerRecord(c,v,remoteId,remoteName){
   const pc=new RTCPeerConnection(getRtcConfig());
   const tile=ensureVideoTile(v,remoteId,remoteName,false),video=tile.querySelector('video');
-  const rec={pc,tile,video,remoteName:remoteName||'Guest'};v.peers.set(remoteId,rec);
-  if(v.stream)v.stream.getTracks().forEach(track=>pc.addTrack(track,v.stream));
+  const rec={pc,tile,video,remoteName:remoteName||'Guest',videoSender:null,audioSender:null};v.peers.set(remoteId,rec);
+  if(v.stream)v.stream.getTracks().forEach(track=>{const sender=pc.addTrack(track,v.stream);if(track.kind==='video')rec.videoSender=sender;else if(track.kind==='audio')rec.audioSender=sender;});
+  if(!rec.videoSender){const transceiver=pc.addTransceiver('video',{direction:'sendrecv'});rec.videoSender=transceiver.sender;}
   pc.ontrack=e=>{
     const stream=e.streams&&e.streams[0]?e.streams[0]:new MediaStream([e.track]);
     video.muted=true;video.srcObject=stream;tile.classList.add('has-video');
@@ -525,10 +530,34 @@ function toggleVideoMute(){
   v.muted=!v.muted;applyVideoMediaState(v);videoParticipant(v,state.userId,getName(),v.muted,v.cameraOff);
   sendVideoBroadcast(c,{kind:'video-state',roomId:v.roomId,peerId:state.userId,muted:v.muted,cameraOff:v.cameraOff});renderVideoPanel();
 }
-function toggleVideoCamera(){
+async function toggleVideoCamera(){
   const c=findConversation(activeId),v=c&&getVideoState(c.id);if(!v||!v.joined)return;
-  v.cameraOff=!v.cameraOff;applyVideoMediaState(v);videoParticipant(v,state.userId,getName(),v.muted,v.cameraOff);
-  sendVideoBroadcast(c,{kind:'video-state',roomId:v.roomId,peerId:state.userId,muted:v.muted,cameraOff:v.cameraOff});renderVideoPanel();
+  if(!v.cameraOff){
+    // Stop the camera device and detach the outbound video track, without ending call audio.
+    v.cameraOff=true;
+    const track=v.stream&&v.stream.getVideoTracks()[0];
+    if(track){
+      v.peers.forEach(rec=>{if(rec.videoSender)rec.videoSender.replaceTrack(null).catch(error=>console.warn('Could not pause video sender',error));});
+      try{track.stop();}catch(error){}
+      try{v.stream.removeTrack(track);}catch(error){}
+    }
+  }else{
+    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('Camera access is unavailable. Check browser camera permission.');
+    setVideoStatus('Starting camera…');
+    const camera=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:1280,max:1920},height:{ideal:720,max:1080},frameRate:{ideal:24,max:30}},audio:false});
+    const track=camera.getVideoTracks()[0];if(!track)throw new Error('No camera track was returned by the browser.');
+    if(!v.stream)v.stream=new MediaStream();
+    v.stream.addTrack(track);v.cameraOff=false;
+    const replacements=Array.from(v.peers.values()).filter(rec=>rec.videoSender).map(rec=>rec.videoSender.replaceTrack(track));
+    const results=await Promise.allSettled(replacements);
+    if(results.some(result=>result.status==='rejected'))console.warn('One or more video senders could not resume their camera track');
+    const local=v.tiles.get(state.userId),preview=local&&local.querySelector('video');
+    if(preview){preview.srcObject=null;preview.srcObject=v.stream;preview.play().catch(()=>{});}
+  }
+  applyVideoMediaState(v);videoParticipant(v,state.userId,getName(),v.muted,v.cameraOff);
+  sendVideoBroadcast(c,{kind:'video-state',roomId:v.roomId,peerId:state.userId,muted:v.muted,cameraOff:v.cameraOff});
+  setVideoStatus(v.cameraOff?'Your video is off. You are still connected to call audio.':'Your video is on.');
+  renderVideoPanel();
 }
 
 function updateConversationActivity(c){c.updatedAt=Date.now();state.updatedAt=Date.now();if(activeId===c.id){renderMembers();updateConnectionStatus();}renderSidebar();}
@@ -726,7 +755,7 @@ $('settingsBtn').onclick=()=>{updateIdentity();loadTurnFields();$('settingsVersi
 $('voiceBtn').onclick=()=>{const c=findConversation(activeId),v=c&&getVoiceState(c.id);if(!c)return;if(v&&v.joined){$('voicePanel').scrollIntoView({behavior:'smooth',block:'nearest'});return;}joinVoice(c).catch(error=>{setVoiceStatus(error.message||'Could not join voice.');showToast(error.message||'Could not join voice.');});};
 $('videoBtn').onclick=()=>{const c=findConversation(activeId),v=c&&getVideoState(c.id);if(!c)return;if(v&&v.joined){$('videoPanel').scrollIntoView({behavior:'smooth',block:'nearest'});return;}joinVideo(c).catch(error=>{setVideoStatus(error.message||'Could not start video.');showToast(error.message||'Could not start video.');});};
 $('videoJoinBtn').onclick=()=>{const c=findConversation(activeId);joinVideo(c).catch(error=>{setVideoStatus(error.message||'Could not join video.');showToast(error.message||'Could not join video.');});};
-$('videoMuteBtn').onclick=toggleVideoMute;$('videoCameraBtn').onclick=toggleVideoCamera;$('videoLeaveBtn').onclick=()=>leaveVideo(findConversation(activeId));
+$('videoMuteBtn').onclick=toggleVideoMute;$('videoCameraBtn').onclick=()=>toggleVideoCamera().catch(error=>{setVideoStatus(error.message||'Could not change camera.');showToast(error.message||'Could not change camera.');});$('videoLeaveBtn').onclick=()=>leaveVideo(findConversation(activeId));
 $('voiceJoinBtn').onclick=()=>{const c=findConversation(activeId);joinVoice(c).catch(error=>{setVoiceStatus(error.message||'Could not join voice.');showToast(error.message||'Could not join voice.');});};
 $('voiceMuteBtn').onclick=toggleVoiceMute;$('voiceDeafenBtn').onclick=toggleVoiceDeafen;$('voiceLeaveBtn').onclick=()=>leaveVoice(findConversation(activeId));
 $('checkUpdateBtn').onclick=()=>checkForUpdates(true);$('settingsCheckUpdateBtn').onclick=()=>checkForUpdates(true);$('checkAgainBtn').onclick=()=>checkForUpdates(true);$('downloadUpdateBtn').onclick=downloadAvailableUpdate;
