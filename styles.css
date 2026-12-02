@@ -500,3 +500,8 @@ body.video-fullscreen-fallback{overflow:hidden!important}
   .video-fullscreen-chat{width:min(330px,82vw);min-width:0;max-width:82vw}
   .video-tile:fullscreen.fullscreen-chat-enabled video,.video-tile.fullscreen-fallback.fullscreen-chat-enabled video,.video-tile:fullscreen.fullscreen-chat-collapsed video,.video-tile.fullscreen-fallback.fullscreen-chat-collapsed video{width:100%;height:100%}
 }
+
+/* Orbit 2.7.0: channel-specific media controls and moderation actions. */
+.member-moderate{white-space:nowrap;padding:4px 7px}
+.member-moderate.danger{background:#482a32;border-color:#854a56;color:#ffc3ca}
+.member-state{line-height:1.45;overflow-wrap:anywhere}
