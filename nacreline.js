@@ -9,9 +9,9 @@ const ID_KEY = 'orbit-p2p-user-id';
 const NTFY = 'https://ntfy.sh/';
 const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 // Auto-updates are read from this public GitHub repository. Bump version.json with each release.
-const APP_VERSION = '2.8.0';
+const APP_VERSION = '2.8.1';
 const UPDATE_OWNER = 'adagor320';
-const UPDATE_REPO = 'p2p-messenger';
+const UPDATE_REPO = 'nacreline-messenger';
 const UPDATE_BRANCH = 'main';
 const UPDATE_CHECK_KEY = 'orbit-last-update-check';
 const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
@@ -247,6 +247,26 @@ function tempBanServerMember(server,targetId,minutes){
   if(server.ownerId===state.userId)broadcast(server.transportId,{kind:'server-sync',server:getServerManifest(server),ownerId:state.userId,routeId:makeId()});
   disconnectServerMemberMedia(server,targetId);server.channels.forEach(ch=>{const c=findConversation(ch.id);if(c&&c.members[targetId])c.members[targetId].online=false;});
   renderMembers();showToast('Member temporarily banned for '+minutes+' minute(s)');
+}
+function unbanServerMember(server,targetId,banType){
+  if(!server||!canModerateServer(server,state.userId))throw new Error('You do not have permission to unban members.');
+  if(!targetId||targetId===server.ownerId||targetId===state.userId)throw new Error('You cannot unban the server owner or yourself.');
+  const type=banType==='permanent'?'permanent':banType==='temporary'?'temporary':'';
+  if(!type)throw new Error('Choose a valid ban type.');
+  const updatedAt=Date.now();
+  if(type==='permanent'){
+    if(!(server.banned||[]).includes(targetId))throw new Error('This member does not have a permanent ban.');
+    server.banned=(server.banned||[]).filter(id=>id!==targetId);
+  }else{
+    const previous=server.tempBans&&server.tempBans[targetId];
+    if(!previous||!previous.active||Number(previous.until)<=updatedAt)throw new Error('This member does not have an active temporary ban.');
+    server.tempBans[targetId]={until:0,updatedAt,issuerId:state.userId,active:false};
+  }
+  server.masterUpdatedAt=updatedAt;
+  const packet={kind:'server-unban',banType:type,serverId:server.id,targetId,updatedAt,issuerId:state.userId,issuerRole:roleOf(server,state.userId),routeId:makeId()};
+  saveState();broadcast(server.transportId,packet);
+  if(server.ownerId===state.userId)broadcast(server.transportId,{kind:'server-sync',server:getServerManifest(server),ownerId:state.userId,routeId:makeId()});
+  renderMembers();showToast(type==='permanent'?'Permanent ban removed':'Temporary ban lifted');
 }
 function removeServerLocally(serverId,message){const server=findServer(serverId);if(!server)return;state.servers=state.servers.filter(item=>item.id!==serverId);state.conversations=state.conversations.filter(item=>item.serverId!==serverId);if(activeId&&!findConversation(activeId))activeId=null;saveState();renderAll();showToast(message||'You are no longer a member of this server');}
 function setServerRole(server,memberId,role){if(!server||server.ownerId!==state.userId)throw new Error('Only the server owner can change roles.');if(memberId===server.ownerId)throw new Error('The owner role cannot be changed.');if(!['admin','moderator','member'].includes(role))throw new Error('Choose a valid role.');server.roles=server.roles||{};server.roles[memberId]=role;server.masterUpdatedAt=Date.now();saveState();broadcast(server.transportId,{kind:'server-role',serverId:server.id,memberId,role,issuerId:state.userId,routeId:makeId()});broadcast(server.transportId,{kind:'server-sync',server:getServerManifest(server),ownerId:state.userId,routeId:makeId()});renderMembers();showToast('Role updated');}
@@ -534,9 +554,9 @@ function renderMembers(){
       const av=document.createElement('div');av.className='member-avatar'+((m.id===state.userId||m.online)?' online':'');av.textContent=initials(m.name);
       const names=document.createElement('div');names.style.minWidth='0';names.style.flex='1';
       const n=document.createElement('div');n.className='member-name';n.textContent=m.id===state.userId?getName()+' (you)':m.name;
-      const role=server?roleOf(server,m.id):'',muted=server&&isServerMuted(server,m.id),tempBanned=server&&isServerTempBanned(server,m.id);
+      const role=server?roleOf(server,m.id):'',muted=server&&isServerMuted(server,m.id),tempBanned=server&&isServerTempBanned(server,m.id),permanentBanned=!!(server&&(server.banned||[]).includes(m.id));
       const st=document.createElement('div');st.className='member-state';
-      st.textContent=(m.id===state.userId?'This device':m.online?'Connected':'Offline')+(role?' · '+role:'')+(muted?' · muted until '+moderationUntilLabel(server.mutedMembers[m.id].until):'')+(tempBanned?' · temp banned until '+moderationUntilLabel(server.tempBans[m.id].until):'');
+      st.textContent=(m.id===state.userId?'This device':m.online?'Connected':'Offline')+(role?' · '+role:'')+(muted?' · muted until '+moderationUntilLabel(server.mutedMembers[m.id].until):'')+(tempBanned?' · temp banned until '+moderationUntilLabel(server.tempBans[m.id].until):'')+(permanentBanned?' · permanently banned':'');
       names.append(n,st);row.append(av,names);
       if(server&&server.ownerId===state.userId&&m.id!==server.ownerId){
         const select=document.createElement('select');select.className='member-role-select';['admin','moderator','member'].forEach(value=>{const option=document.createElement('option');option.value=value;option.textContent=value;option.selected=role===value;select.appendChild(option);});
@@ -547,12 +567,17 @@ function renderMembers(){
         mute.title=muted?'Remove this member’s mute':'Mute this member for a set number of minutes';
         mute.onclick=()=>{try{if(muted)unmuteServerMember(server,m.id);else{const minutes=promptModerationMinutes('Mute this member',10);if(minutes!==null)setServerMemberMute(server,m.id,minutes);}}catch(error){showToast(error.message||'Could not update mute.');}};
         row.appendChild(mute);
-        if(!tempBanned){const tempBan=document.createElement('button');tempBan.className='member-moderate danger';tempBan.textContent='Temp ban';tempBan.title='Temporarily block this member from the server';
+        if(tempBanned||permanentBanned){
+          const unban=document.createElement('button');unban.className='member-moderate';unban.textContent='Unban';unban.title=permanentBanned?'Remove this permanent ban':'Lift this temporary ban';
+          unban.onclick=()=>{const type=permanentBanned?'permanent':'temporary';if(confirm(type==='permanent'?'Remove this permanent ban?':'Lift this temporary ban now?'))try{unbanServerMember(server,m.id,type);}catch(error){showToast(error.message||'Could not unban this member.');}};
+          row.appendChild(unban);
+        }else{
+          const tempBan=document.createElement('button');tempBan.className='member-moderate danger';tempBan.textContent='Temp ban';tempBan.title='Temporarily block this member from the server';
           tempBan.onclick=()=>{try{const minutes=promptModerationMinutes('Temporarily ban this member',60);if(minutes!==null&&confirm('Temporarily ban this member for '+minutes+' minute(s)?'))tempBanServerMember(server,m.id,minutes);}catch(error){showToast(error.message||'Could not temporarily ban this member.');}};
           row.appendChild(tempBan);
         }
         const kick=document.createElement('button');kick.className='member-moderate';kick.textContent='Kick';kick.onclick=()=>{if(confirm('Remove this member from the server?'))try{moderateServerMember(server,m.id,'kick');}catch(error){showToast(error.message);}};row.appendChild(kick);
-        if(server.ownerId===state.userId){const ban=document.createElement('button');ban.className='member-moderate danger';ban.textContent='Ban';ban.onclick=()=>{if(confirm('Permanently ban this member from the server?'))try{moderateServerMember(server,m.id,'ban');}catch(error){showToast(error.message);}};row.appendChild(ban);}
+        if(server.ownerId===state.userId&&!permanentBanned){const ban=document.createElement('button');ban.className='member-moderate danger';ban.textContent='Ban';ban.onclick=()=>{if(confirm('Permanently ban this member from the server?'))try{moderateServerMember(server,m.id,'ban');}catch(error){showToast(error.message);}};row.appendChild(ban);}
       }
       list.appendChild(row);
     });
@@ -1219,6 +1244,27 @@ function handlePacket(c,peer,packet){
       server.roles=server.roles||{};server.roles[String(packet.memberId)]=packet.role;server.masterUpdatedAt=Date.now();saveState();if(activeId&&findConversation(activeId)?.serverId===server.id)renderMembers();broadcast(server.transportId,packet,peer);
     }return;
   }
+  if(packet.kind==='server-unban'){
+    const server=findServer(String(packet.serverId||'')),issuer=String(packet.issuerId||''),target=String(packet.targetId||''),route=String(packet.routeId||''),routeKey=String(packet.serverId||'')+'|server-unban|'+route;
+    if(!server||!target||!route||seenServerControlRoutes.has(routeKey))return;seenServerControlRoutes.add(routeKey);
+    const banType=packet.banType==='permanent'?'permanent':packet.banType==='temporary'?'temporary':'';
+    const updatedAt=Number(packet.updatedAt)||0;
+    const permitted=!!banType&&updatedAt>0&&packet.issuerRole===roleOf(server,issuer)&&canModerateServer(server,issuer)&&target!==server.ownerId&&target!==issuer;
+    if(!permitted)return;
+    if(banType==='permanent'){
+      if(!(server.banned||[]).includes(target))return;
+      server.banned=(server.banned||[]).filter(id=>id!==target);
+    }else{
+      const previous=server.tempBans&&server.tempBans[target];
+      if(!previous||!previous.active||Number(previous.updatedAt)>updatedAt)return;
+      server.tempBans[target]={until:0,updatedAt,issuerId:issuer,active:false};
+    }
+    server.masterUpdatedAt=updatedAt;saveState();
+    if(activeId&&findConversation(activeId)?.serverId===server.id)renderMembers();
+    broadcast(server.transportId,packet,peer);
+    if(server.ownerId===state.userId)broadcast(server.transportId,{kind:'server-sync',server:getServerManifest(server),ownerId:state.userId,routeId:makeId()});
+    return;
+  }
   if(packet.kind==='server-mute'||packet.kind==='server-unmute'||packet.kind==='server-temp-ban'){
     const server=findServer(String(packet.serverId||'')),issuer=String(packet.issuerId||''),target=String(packet.targetId||''),route=String(packet.routeId||''),routeKey=String(packet.serverId||'')+'|'+packet.kind+'|'+route;
     if(!server||!target||!route||seenServerControlRoutes.has(routeKey))return;seenServerControlRoutes.add(routeKey);
@@ -1270,6 +1316,7 @@ function handlePacket(c,peer,packet){
     if(!existing||!ownerId||ownerId!==existing.ownerId||String(packet.server.ownerId||'')!==ownerId)return;
     const route=String(packet.routeId||makeId()),routeKey=existing.id+'|'+route;if(seenServerMasterSyncs.has(routeKey))return;seenServerMasterSyncs.add(routeKey);
     const server=upsertServerManifest(packet.server);
+    if(server)server.banned=Array.isArray(packet.server.banned)?Array.from(new Set(packet.server.banned.map(String))).slice(0,500):server.banned;
     if(server&&(server.banned||[]).includes(state.userId)){removeServerLocally(server.id,'This server has blocked your account');return;}
     if(server&&isServerTempBanned(server,state.userId)){disconnectServerMemberMedia(server,state.userId);showToast('You are temporarily banned until '+moderationUntilLabel(server.tempBans[state.userId].until));}
     if(server&&isServerMuted(server,state.userId)){disconnectServerMemberMedia(server,state.userId);showToast('You are muted until '+moderationUntilLabel(server.mutedMembers[state.userId].until));}
