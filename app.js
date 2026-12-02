@@ -403,6 +403,14 @@ function renderSidebar(){
     const p=document.createElement('div');p.className='conv-preview';p.textContent=c.serverId ? (kind==='voice' ? 'Voice channel' : kind==='video' ? 'Video stage' : preview(c)) : preview(c);copy.append(row,p);btn.append(av,copy);list.appendChild(btn);
   });
 }
+function updateComposerPermissions(c){
+  const server=c&&c.serverId?findServer(c.serverId):null;
+  const banned=!!(server&&isServerBanned(server,state.userId));
+  const muted=!!(server&&isServerMuted(server,state.userId));
+  const blocked=banned||muted;
+  $('messageInput').disabled=blocked;$('sendBtn').disabled=blocked;$('attachBtn').disabled=blocked;$('attachmentInput').disabled=blocked;
+  $('messageInput').placeholder=banned?'Server access is temporarily or permanently blocked':muted?'Muted · messages are disabled until the mute expires':c?'Message '+c.name+'…':'Message this conversation…';
+}
 function openConversation(id){
   const c=findConversation(id);if(!c)return;activeId=id;activeServerId=c.serverId||null;startSignaling(c);
   $('welcome').classList.add('hidden');$('chatView').style.display='flex';$('inviteBtn').disabled=false;
@@ -411,7 +419,7 @@ function openConversation(id){
   $('headerEyebrow').textContent=server?server.name.toUpperCase()+' · '+kind.toUpperCase()+' CHANNEL':c.type==='group'?'GROUP CHAT':'DIRECT MESSAGE';
   $('chatTitle').textContent=server ? ((kind==='text'?'# ':kind==='voice'?'◖)) ':'▣ ')+c.name) : c.name;
   $('log').classList.toggle('hidden',kind!=='text');$('composerWrap').classList.toggle('hidden',kind!=='text');
-  renderSidebar();renderMessages();renderMembers();renderVoicePanel();renderVideoPanel();updateConnectionStatus();$('messageInput').placeholder='Message '+c.name+'…';
+  renderSidebar();renderMessages();renderMembers();renderVoicePanel();renderVideoPanel();updateConnectionStatus();updateComposerPermissions(c);
   setTimeout(()=>$('messageInput').focus(),20);
 }
 function renderAll(){updateIdentity();renderSidebar();if(activeId&&findConversation(activeId))openConversation(activeId);else if(state.servers&&state.servers.length&&state.servers[0].channels.length){openConversation(state.servers[0].channels[0].id);}else if(state.conversations.length){openConversation(sortConversations()[0].id);}else{$('welcome').classList.remove('hidden');$('chatView').style.display='none';$('inviteBtn').disabled=true;setStatus('Not connected');}}
@@ -530,11 +538,11 @@ function findJoinedCall(map){
   return null;
 }
 function renderVoiceDock(){
-  const current=findConversation(activeId),canJoin=!!(current&&current.serverId&&current.channelKind==='voice');
+  const current=findConversation(activeId),currentServer=current&&current.serverId?findServer(current.serverId):null,canJoin=!!(current&&current.serverId&&current.channelKind==='voice'&&!(currentServer&&(isServerBanned(currentServer,state.userId)||isServerMuted(currentServer,state.userId))));
   const currentState=canJoin?getVoiceState(current.id):null;
   const joined=findJoinedCall(voiceByConversation),view=joined||(currentState&&Object.keys(currentState.participants||{}).length?{c:current,v:currentState}:null);
   const button=$('voiceBtn');button.disabled=!canJoin&&!joined;
-  button.title=canJoin?'Join this voice channel':'Voice is only available in server voice channels';
+  button.title=canJoin?'Join this voice channel':current&&current.channelKind==='voice'?'Voice is unavailable while muted or banned':'Voice is only available in server voice channels';
   $('voiceDockControls').classList.toggle('hidden',!view||(!joined&&!canJoin));
   if(!view){button.textContent=canJoin?'🎙 Voice':'Voice channels only';return;}
   const people=Object.values(view.v.participants||{}),isJoined=!!joined;
@@ -672,11 +680,11 @@ function toggleVoiceDeafen(){const entry=findJoinedCall(voiceByConversation);if(
 function makeVideoState(c,roomId){return {conversationId:c.id,roomId:roomId||'video-'+c.id,joined:false,watchOnly:false,stream:null,screenStream:null,screenTrack:null,cameraTrack:null,previewStream:null,muted:false,cameraOff:false,participants:{},peers:new Map(),tiles:new Map()};}
 function getVideoState(convId){return videoByConversation.get(convId)||null;}
 function renderVideoDock(){
-  const current=findConversation(activeId),canJoin=!!(current&&current.serverId&&current.channelKind==='video');
+  const current=findConversation(activeId),currentServer=current&&current.serverId?findServer(current.serverId):null,canJoin=!!(current&&current.serverId&&current.channelKind==='video'&&!(currentServer&&(isServerBanned(currentServer,state.userId)||isServerMuted(currentServer,state.userId))));
   const currentState=canJoin?getVideoState(current.id):null;
   const joined=findJoinedCall(videoByConversation),view=joined||(currentState&&Object.keys(currentState.participants||{}).length?{c:current,v:currentState}:null);
   const button=$('videoBtn');button.disabled=!canJoin&&!joined;
-  button.title=canJoin?'Start or watch video in this channel':'Video is only available in server video channels';
+  button.title=canJoin?'Start or watch video in this channel':current&&current.channelKind==='video'?'Video is unavailable while muted or banned':'Video is only available in server video channels';
   $('videoDockControls').classList.toggle('hidden',!view||(!joined&&!canJoin));
   if(!view){button.textContent=canJoin?'▣ Go live':'Video channels only';return;}
   const people=Object.values(view.v.participants||{});
@@ -1171,6 +1179,7 @@ function handlePacket(c,peer,packet){
     disconnectServerMemberMedia(server,target);saveState();if(activeId&&findConversation(activeId)?.serverId===server.id)renderMembers();broadcast(server.transportId,packet,peer);
     if(server.ownerId===state.userId)broadcast(server.transportId,{kind:'server-sync',server:getServerManifest(server),ownerId:state.userId,routeId:makeId()});
     if(target===state.userId)showToast(packet.kind==='server-temp-ban'?'You were temporarily banned from this server':'You were muted by a server moderator');
+    if(target===state.userId&&activeId&&findConversation(activeId)?.serverId===server.id)updateComposerPermissions(findConversation(activeId));
     return;
   }
   if(packet.kind==='server-kick'||packet.kind==='server-ban'){
@@ -1190,7 +1199,13 @@ function handlePacket(c,peer,packet){
     if(!packet.routeId||!seenServerRoutes.has(route)){
       if(packet.routeId)seenServerRoutes.add(route);
       const server=upsertServerManifest(packet.server);
-      if(server){server.masterUpdatedAt=Date.now();saveState();renderSidebar();broadcast(server.transportId,{...packet,routeId:packet.routeId||makeId()},peer);if(server.ownerId===state.userId)broadcast(server.transportId,{kind:'server-sync',server:getServerManifest(server),ownerId:state.userId,routeId:makeId()},peer);}
+      if(server){
+        if((server.banned||[]).includes(state.userId)){removeServerLocally(server.id,'This server has blocked your account');return;}
+        if(isServerTempBanned(server,state.userId)||isServerMuted(server,state.userId))disconnectServerMemberMedia(server,state.userId);
+        server.masterUpdatedAt=Date.now();saveState();renderSidebar();if(activeId&&findConversation(activeId)?.serverId===server.id)updateComposerPermissions(findConversation(activeId));
+        broadcast(server.transportId,{...packet,routeId:packet.routeId||makeId()},peer);
+        if(server.ownerId===state.userId)broadcast(server.transportId,{kind:'server-sync',server:getServerManifest(server),ownerId:state.userId,routeId:makeId()},peer);
+      }
     }
     return;
   }
@@ -1202,11 +1217,11 @@ function handlePacket(c,peer,packet){
     if(server&&(server.banned||[]).includes(state.userId)){removeServerLocally(server.id,'This server has blocked your account');return;}
     if(server&&isServerTempBanned(server,state.userId)){disconnectServerMemberMedia(server,state.userId);showToast('You are temporarily banned until '+moderationUntilLabel(server.tempBans[state.userId].until));}
     if(server&&isServerMuted(server,state.userId)){disconnectServerMemberMedia(server,state.userId);showToast('You are muted until '+moderationUntilLabel(server.mutedMembers[state.userId].until));}
-    if(server){saveState();renderSidebar();broadcast(server.transportId,{...packet,routeId:route},peer);}
+    if(server){saveState();renderSidebar();if(activeId&&findConversation(activeId)?.serverId===server.id)updateComposerPermissions(findConversation(activeId));broadcast(server.transportId,{...packet,routeId:route},peer);}
     return;
   }
   if(packet.kind==='server-channel-sync'&&packet.channel){
-    const target=findConversation(String(packet.channel.id||''));if(!target||!target.serverId)return;
+    const target=findConversation(String(packet.channel.id||''));if(!target||!target.serverId)return;const targetServer=findServer(target.serverId);if(targetServer&&isServerBanned(targetServer,state.userId))return;
     const known=new Set(target.messages.map(message=>message.id));
     (Array.isArray(packet.channel.messages)?packet.channel.messages.slice(-8):[]).forEach(message=>{
       if(!message||!message.id||known.has(String(message.id))||typeof message.text!=='string')return;
@@ -1271,7 +1286,7 @@ function handlePacket(c,peer,packet){
     const id=String(packet.id||makeId());if(c.messages.some(m=>m.id===id))return;
     const m={id,senderId:String(packet.senderId||''),name:escName(packet.name,32)||'Guest',text:String(packet.text).slice(0,4000),ts:Number(packet.ts)||Date.now(),system:false,attachments:Array.isArray(packet.attachments)?packet.attachments.slice(0,4):[]};
     if(m.senderId===state.userId)return;
-    const server=c.serverId?findServer(c.serverId):null;if(server&&(isServerBanned(server,m.senderId)||isServerMuted(server,m.senderId)))return;
+    const server=c.serverId?findServer(c.serverId):null;if(server&&(isServerBanned(server,state.userId)||isServerBanned(server,m.senderId)||isServerMuted(server,m.senderId)))return;
     c.messages.push(m);if(c.messages.length>1500)c.messages=c.messages.slice(-1500);c.updatedAt=Date.now();saveState();if(activeId===c.id)renderMessages();renderSidebar();notifyIncomingMessage(c,m);broadcast(c.id,{kind:'message',channelId:c.id,...m},peer);
   }
 }
@@ -1361,7 +1376,7 @@ async function startServerJoinListener(server){
     const source=new EventSource(NTFY+topic(server.joinCode,'req')+'/sse');serverJoinSources.set(server.id,source);
     source.onmessage=async event=>{
       let request;try{const envelope=JSON.parse(event.data);request=JSON.parse(envelope.message||'{}');}catch(e){return;}
-      if((server.banned||[]).includes(String(request.fromId||'')))return;
+      if(isServerBanned(server,String(request.fromId||'')))return;
       const requestId=String(request.requestId||'').toUpperCase();if(!/^[A-Z2-9]{8}$/.test(requestId)||serverJoinRequestsSeen.has(server.id+'|'+requestId))return;
       const lastIssued=serverJoinLastIssued.get(server.id)||0;if(Date.now()-lastIssued<1800||serverAnswerSources.size>=6)return;serverJoinLastIssued.set(server.id,Date.now());
       serverJoinRequestsSeen.add(server.id+'|'+requestId);if(serverJoinRequestsSeen.size>1000)serverJoinRequestsSeen.clear();
@@ -1547,7 +1562,7 @@ setTimeout(()=>checkForUpdates(false),1800);
 setInterval(()=>{if(navigator.onLine)checkForUpdates(false);},6*60*60*1000);
 setInterval(()=>{if(document.visibilityState==='visible')signalSources.forEach((source,convId)=>{if(source&&source.readyState!==2){const c=findConversation(convId);if(c)publishSignal(c,{kind:'presence',online:true,peerId:state.userId,name:getName()});}});scanReconnectCandidates();},30*60*1000);
 setInterval(scanReconnectCandidates,30000);
-setInterval(()=>{(state.servers||[]).forEach(server=>refreshServerModeration(server));},30000);
+setInterval(()=>{(state.servers||[]).forEach(server=>refreshServerModeration(server));if(activeId)updateComposerPermissions(findConversation(activeId));},30000);
 hydrateFromDatabase();
 if(!window.RTCPeerConnection){$('welcome').querySelector('p').textContent='This browser does not support WebRTC. Try a recent version of Chrome, Firefox, Safari, or Edge.';}
 // Keep local presence accurate when the app returns to the foreground.
