@@ -58,7 +58,7 @@ The call controls now appear in a persistent lower-left dock inspired by Fluxer.
 
 Use the two sidebar controls in the top bar to collapse or reopen the conversations sidebar and the members sidebar independently. Their visibility is remembered in this browser. On narrower screens, the members panel is hidden to preserve workspace width, and the mobile navigation button opens the conversations drawer.
 
-Each participant video tile has a fullscreen control in its upper-right corner. Orbit uses the browser Fullscreen API where available and falls back to a full-window video overlay when native fullscreen is not supported. Press Escape or use the same button to leave the fallback fullscreen view.
+Each participant video tile has a fullscreen control in its upper-right corner. Orbit uses the browser Fullscreen API where available and falls back to a full-window video overlay when native fullscreen is not supported. In fullscreen, a chat panel appears on the right with recent messages and a message box; use its arrow control to collapse it to a slim tab or expand it again. The chat stays in sync with the conversation, and you can send text without leaving fullscreen. Press Escape or use the video control to leave fullscreen.
 
 ## Updates
 
