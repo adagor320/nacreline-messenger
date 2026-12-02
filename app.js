@@ -9,7 +9,7 @@ const ID_KEY = 'orbit-p2p-user-id';
 const NTFY = 'https://ntfy.sh/';
 const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 // Auto-updates are read from this public GitHub repository. Bump version.json with each release.
-const APP_VERSION = '2.6.0';
+const APP_VERSION = '2.6.1';
 const UPDATE_OWNER = 'adagor320';
 const UPDATE_REPO = 'p2p-messenger';
 const UPDATE_BRANCH = 'main';
@@ -553,6 +553,28 @@ function videoParticipant(v,id,name,muted,cameraOff,watchOnly){
 function markVideoRoute(c,packet){const key=c.id+'|'+String(packet.routeId||'');if(!packet.routeId||seenVideoRoutes.has(key))return false;seenVideoRoutes.add(key);return true;}
 function sendVideoBroadcast(c,packet){const out={...packet,channelId:c.id,routeId:packet.routeId||makeId()};seenVideoRoutes.add(c.id+'|'+out.routeId);broadcast(c.id,out);}
 function sendVideoTargeted(c,packet){const out={...packet,channelId:c.id,signalId:packet.signalId||makeId()};seenVideoSignals.add(c.id+'|'+out.signalId);broadcast(c.id,out);}
+function toggleSidebarPanel(side){
+  const app=$('app'),isLeft=side==='left',className=isLeft?'sidebar-collapsed':'members-collapsed';
+  app.classList.toggle(className);
+  const collapsed=app.classList.contains(className),button=$(isLeft?'toggleSidebarBtn':'toggleMembersBtn');
+  button.setAttribute('aria-pressed',String(collapsed));
+  button.title=collapsed?(isLeft?'Show conversations sidebar':'Show members sidebar'):(isLeft?'Hide conversations sidebar':'Hide members sidebar');
+  button.setAttribute('aria-label',button.title);button.textContent=collapsed?(isLeft?'☰':'▥'):(isLeft?'◧':'◨');
+  try{localStorage.setItem(isLeft?'orbit-sidebar-left-collapsed':'orbit-sidebar-right-collapsed',String(collapsed));}catch(e){}
+}
+function restoreSidebarPanels(){
+  try{$('app').classList.toggle('sidebar-collapsed',localStorage.getItem('orbit-sidebar-left-collapsed')==='true');$('app').classList.toggle('members-collapsed',localStorage.getItem('orbit-sidebar-right-collapsed')==='true');}catch(e){}
+  ['left','right'].forEach(side=>{const isLeft=side==='left',className=isLeft?'sidebar-collapsed':'members-collapsed',collapsed=$('app').classList.contains(className),button=$(isLeft?'toggleSidebarBtn':'toggleMembersBtn');button.setAttribute('aria-pressed',String(collapsed));button.title=collapsed?(isLeft?'Show conversations sidebar':'Show members sidebar'):(isLeft?'Hide conversations sidebar':'Hide members sidebar');button.setAttribute('aria-label',button.title);button.textContent=collapsed?(isLeft?'☰':'▥'):(isLeft?'◧':'◨');});
+}
+function updateVideoFullscreenButtons(){document.querySelectorAll('.video-tile').forEach(tile=>{const button=tile.querySelector('.video-fullscreen-btn');if(!button)return;const active=document.fullscreenElement===tile||tile.classList.contains('fullscreen-fallback');button.textContent=active?'×':'⛶';button.title=active?'Exit fullscreen':'View video fullscreen';button.setAttribute('aria-label',button.title);});}
+async function toggleVideoTileFullscreen(tile,video){
+  if(tile.classList.contains('fullscreen-fallback')){tile.classList.remove('fullscreen-fallback');document.body.classList.remove('video-fullscreen-fallback');updateVideoFullscreenButtons();return;}
+  if(document.fullscreenElement===tile){try{await document.exitFullscreen();}catch(error){console.warn('Could not exit fullscreen',error);}return;}
+  if(tile.requestFullscreen){try{await tile.requestFullscreen();return;}catch(error){console.warn('Native fullscreen unavailable; using visual fullscreen fallback',error);}}
+  if(video&&typeof video.webkitEnterFullscreen==='function'){try{video.webkitEnterFullscreen();return;}catch(error){console.warn('Native video fullscreen unavailable',error);}}
+  tile.classList.add('fullscreen-fallback');document.body.classList.add('video-fullscreen-fallback');updateVideoFullscreenButtons();
+}
+function exitFallbackVideoFullscreen(){const tile=document.querySelector('.video-tile.fullscreen-fallback');if(!tile)return;tile.classList.remove('fullscreen-fallback');document.body.classList.remove('video-fullscreen-fallback');updateVideoFullscreenButtons();}
 function ensureVideoTile(v,id,name,local){
   let tile=v.tiles.get(id);
   if(!tile){
@@ -560,7 +582,8 @@ function ensureVideoTile(v,id,name,local){
     const video=document.createElement('video');video.autoplay=true;video.playsInline=true;video.muted=true;video.setAttribute('aria-label',(local?'Your camera':'Video from '+(name||'participant')));
     const placeholder=document.createElement('div');placeholder.className='video-placeholder';placeholder.textContent=initials(name);
     const label=document.createElement('div');label.className='video-name';
-    tile.append(video,placeholder,label);v.tiles.set(id,tile);
+    const fullscreen=document.createElement('button');fullscreen.type='button';fullscreen.className='video-fullscreen-btn';fullscreen.textContent='⛶';fullscreen.title='View video fullscreen';fullscreen.setAttribute('aria-label','View video fullscreen');fullscreen.onclick=event=>{event.stopPropagation();toggleVideoTileFullscreen(tile,video);};
+    tile.append(video,placeholder,label,fullscreen);v.tiles.set(id,tile);
   }
   const label=tile.querySelector('.video-name');if(label)label.textContent=local?'You':(name||'Guest');
   const video=tile.querySelector('video');
@@ -1299,12 +1322,14 @@ $('backupBtn').onclick=exportBackup;$('settingsExportBtn').onclick=exportBackup;
 $('backupFile').onchange=async()=>{const file=$('backupFile').files[0];if(!file)return;try{const result=await importBackup(file);closeModal('settingsModal');showToast('Backup imported'+(result&&result.restored?' · '+result.restored+' attachment(s) restored':'')+(result&&result.failed?' · '+result.failed+' file(s) could not be restored':''));}catch(e){showToast(e.message||'Import failed');}finally{$('backupFile').value='';}};
 $('clearHistoryBtn').onclick=()=>{if(!confirm('Delete all conversations saved in this browser? This cannot be undone. Export a backup first if you need one.'))return;state.conversations=[];activeId=null;voiceByConversation.forEach(v=>closeVoiceState(v,true));voiceByConversation.clear();videoByConversation.forEach(v=>closeVideoState(v,true));videoByConversation.clear();peersByConversation.forEach(arr=>arr.forEach(p=>{try{p.pc.close();}catch(e){}}));peersByConversation.clear();pendingOffers.forEach(p=>{try{p.pc.close();}catch(e){}});pendingOffers.clear();saveState();renderAll();closeModal('settingsModal');showToast('Local chat history cleared');};
 $('mobileNav').onclick=()=>$('sidebar').classList.toggle('mobile-open');
+$('toggleSidebarBtn').onclick=()=>toggleSidebarPanel('left');$('toggleMembersBtn').onclick=()=>toggleSidebarPanel('right');
+document.addEventListener('fullscreenchange',updateVideoFullscreenButtons);
 document.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',()=>closeModal(b.dataset.close)));
 document.querySelectorAll('.modal-backdrop').forEach(m=>m.addEventListener('click',e=>{if(e.target===m)closeModal(m.id);}));
-document.addEventListener('keydown',e=>{if(e.key==='Escape')document.querySelectorAll('.modal-backdrop.show').forEach(m=>closeModal(m.id));});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){document.querySelectorAll('.modal-backdrop.show').forEach(m=>closeModal(m.id));exitFallbackVideoFullscreen();}});
 
 // Startup and persistence recovery
-loadLocal();updateIdentity();loadTurnFields();applySettings();renderAll();state.servers.forEach(server=>startServerJoinListener(server));
+loadLocal();updateIdentity();loadTurnFields();applySettings();restoreSidebarPanels();renderAll();state.servers.forEach(server=>startServerJoinListener(server));
 $('installedVersion').textContent=APP_VERSION;
 // Check once on startup, then periodically while online. Users always choose whether to download.
 setTimeout(()=>checkForUpdates(false),1800);
