@@ -9,7 +9,7 @@ const ID_KEY = 'orbit-p2p-user-id';
 const NTFY = 'https://ntfy.sh/';
 const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 // Auto-updates are read from this public GitHub repository. Bump version.json with each release.
-const APP_VERSION = '2.6.2';
+const APP_VERSION = '2.7.0';
 const UPDATE_OWNER = 'adagor320';
 const UPDATE_REPO = 'p2p-messenger';
 const UPDATE_BRANCH = 'main';
@@ -90,7 +90,7 @@ function normalizeServerRecord(server){
   const roles={};if(server.roles&&typeof server.roles==='object')Object.keys(server.roles).slice(0,100).forEach(memberId=>{const role=String(server.roles[memberId]||'member');roles[String(memberId)]=['owner','admin','moderator','member'].includes(role)?role:'member';});
   if(ownerId)roles[ownerId]='owner';
   const banned=Array.isArray(server.banned)?Array.from(new Set(server.banned.map(String))).slice(0,500):[];
-  return {id,name:escName(server.name,48)||'New server',ownerId,transportId:String(server.transportId||channels[0]?.id||''),createdAt:Number(server.createdAt)||Date.now(),channels,roles,banned,joinCode:/^[A-Z2-9]{10}$/.test(String(server.joinCode||''))?String(server.joinCode):'',masterUpdatedAt:Number(server.masterUpdatedAt)||Date.now()};
+  return {id,name:escName(server.name,48)||'New server',ownerId,transportId:String(server.transportId||channels[0]?.id||''),createdAt:Number(server.createdAt)||Date.now(),channels,roles,banned,mutedMembers:normalizeModerationRecords(server.mutedMembers),tempBans:normalizeModerationRecords(server.tempBans),joinCode:/^[A-Z2-9]{10}$/.test(String(server.joinCode||''))?String(server.joinCode):'',masterUpdatedAt:Number(server.masterUpdatedAt)||Date.now()};
 }
 function normalizeConversation(c){
   if(!c||typeof c!=='object')return null;
@@ -155,7 +155,99 @@ async function storeAttachmentBlob(id,blob){
 async function getAttachmentBlob(id){const db=await openDatabase();if(db){const found=await new Promise(resolve=>{try{const tx=db.transaction('attachments','readonly'),req=tx.objectStore('attachments').get(String(id));req.onsuccess=()=>resolve(req.result||null);req.onerror=()=>resolve(null);}catch(e){resolve(null);}});if(found)return found;}try{const raw=localStorage.getItem(ATTACHMENT_FALLBACK_PREFIX+id);return raw?dataUrlToBlob(raw):null;}catch(e){return null;}}
 function roleOf(server,memberId){if(!server)return 'member';if(memberId===server.ownerId)return 'owner';return ['owner','admin','moderator','member'].includes(server.roles&&server.roles[memberId])?server.roles[memberId]:'member';}
 function canManageServer(server,memberId){const role=roleOf(server,memberId);return role==='owner'||role==='admin';}
+function normalizeModerationRecords(raw){
+  const records={};if(!raw||typeof raw!=='object')return records;
+  Object.keys(raw).slice(0,500).forEach(memberId=>{
+    const entry=raw[memberId];if(!entry||typeof entry!=='object')return;
+    records[String(memberId)]={until:Math.max(0,Number(entry.until)||0),updatedAt:Math.max(0,Number(entry.updatedAt)||0),issuerId:String(entry.issuerId||''),active:entry.active!==false};
+  });
+  return records;
+}
+function mergeModerationRecords(current,incoming){
+  const merged=normalizeModerationRecords(current),next=normalizeModerationRecords(incoming);
+  Object.keys(next).forEach(memberId=>{if(!merged[memberId]||next[memberId].updatedAt>=merged[memberId].updatedAt)merged[memberId]=next[memberId];});
+  return merged;
+}
 function canModerateServer(server,memberId){return canManageServer(server,memberId)||roleOf(server,memberId)==='moderator';}
+
+function refreshServerModeration(server){
+  if(!server)return false;let changed=false;const now=Date.now();
+  ['mutedMembers','tempBans'].forEach(key=>{
+    server[key]=server[key]&&typeof server[key]==='object'?server[key]:{};
+    Object.keys(server[key]).forEach(memberId=>{
+      const entry=server[key][memberId];
+      if(entry&&entry.active&&Number(entry.until)>0&&Number(entry.until)<=now){entry.active=false;entry.updatedAt=now;changed=true;}
+    });
+  });
+  if(changed){server.masterUpdatedAt=now;saveState();if(server.ownerId===state.userId&&server.transportId)broadcast(server.transportId,{kind:'server-sync',server:getServerManifest(server),ownerId:state.userId,routeId:makeId()});}
+  return changed;
+}
+function isServerMuted(server,memberId){
+  if(!server||!memberId)return false;refreshServerModeration(server);
+  const entry=server.mutedMembers&&server.mutedMembers[memberId];return !!(entry&&entry.active&&entry.until>Date.now());
+}
+function isServerTempBanned(server,memberId){
+  if(!server||!memberId)return false;refreshServerModeration(server);
+  const entry=server.tempBans&&server.tempBans[memberId];return !!(entry&&entry.active&&entry.until>Date.now());
+}
+function isServerBanned(server,memberId){return !!(server&&(server.banned||[]).includes(String(memberId))||isServerTempBanned(server,memberId));}
+function moderationUntilLabel(until){return Number(until)>0?new Date(Number(until)).toLocaleString():'unknown';}
+function promptModerationMinutes(action,defaultMinutes){
+  const raw=window.prompt(action+' duration in minutes (1–10080; maximum 7 days):',String(defaultMinutes));
+  if(raw===null)return null;
+  const minutes=Number(String(raw).trim());
+  if(!Number.isInteger(minutes)||minutes<1||minutes>10080)throw new Error('Enter a whole number from 1 to 10080 minutes.');
+  return minutes;
+}
+function disconnectServerMemberMedia(server,targetId){
+  if(!server||!targetId)return;
+  (server.channels||[]).forEach(channel=>{
+    const c=findConversation(channel.id);if(!c)return;
+    const voice=getVoiceState(c.id);
+    if(voice){
+      if(targetId===state.userId&&voice.joined)leaveVoice(c);
+      else{delete voice.participants[targetId];closeVoicePeer(voice,targetId);if(!Object.keys(voice.participants||{}).length&&!voice.joined)voiceByConversation.delete(c.id);}
+    }
+    const video=getVideoState(c.id);
+    if(video){
+      if(targetId===state.userId&&video.joined)leaveVideo(c);
+      else{delete video.participants[targetId];closeVideoPeer(video,targetId);if(!Object.keys(video.participants||{}).length&&!video.joined)videoByConversation.delete(c.id);}
+    }
+    if(activeId===c.id){if(channel.kind==='voice')renderVoicePanel();if(channel.kind==='video')renderVideoPanel();}
+  });
+}
+function setServerMemberMute(server,targetId,minutes){
+  if(!server||!canModerateServer(server,state.userId))throw new Error('You do not have permission to mute members.');
+  if(!targetId||targetId===server.ownerId||targetId===state.userId)throw new Error('You cannot mute the server owner or yourself.');
+  const until=Date.now()+minutes*60*1000,updatedAt=Date.now();
+  server.mutedMembers=server.mutedMembers||{};
+  server.mutedMembers[targetId]={until,updatedAt,issuerId:state.userId,active:true};server.masterUpdatedAt=updatedAt;
+  const packet={kind:'server-mute',serverId:server.id,targetId,until,updatedAt,issuerId:state.userId,issuerRole:roleOf(server,state.userId),routeId:makeId()};
+  saveState();broadcast(server.transportId,packet);
+  if(server.ownerId===state.userId)broadcast(server.transportId,{kind:'server-sync',server:getServerManifest(server),ownerId:state.userId,routeId:makeId()});
+  disconnectServerMemberMedia(server,targetId);renderMembers();showToast('Member muted for '+minutes+' minute(s)');
+}
+function unmuteServerMember(server,targetId){
+  if(!server||!canModerateServer(server,state.userId))throw new Error('You do not have permission to unmute members.');
+  if(!targetId||targetId===server.ownerId||targetId===state.userId)throw new Error('You cannot unmute the server owner or yourself.');
+  const updatedAt=Date.now();server.mutedMembers=server.mutedMembers||{};
+  server.mutedMembers[targetId]={until:0,updatedAt,issuerId:state.userId,active:false};server.masterUpdatedAt=updatedAt;
+  const packet={kind:'server-unmute',serverId:server.id,targetId,updatedAt,issuerId:state.userId,issuerRole:roleOf(server,state.userId),routeId:makeId()};
+  saveState();broadcast(server.transportId,packet);
+  if(server.ownerId===state.userId)broadcast(server.transportId,{kind:'server-sync',server:getServerManifest(server),ownerId:state.userId,routeId:makeId()});
+  renderMembers();showToast('Member unmuted');
+}
+function tempBanServerMember(server,targetId,minutes){
+  if(!server||!canModerateServer(server,state.userId))throw new Error('You do not have permission to temporarily ban members.');
+  if(!targetId||targetId===server.ownerId||targetId===state.userId)throw new Error('You cannot ban the server owner or yourself.');
+  const until=Date.now()+minutes*60*1000,updatedAt=Date.now();server.tempBans=server.tempBans||{};
+  server.tempBans[targetId]={until,updatedAt,issuerId:state.userId,active:true};server.masterUpdatedAt=updatedAt;
+  const packet={kind:'server-temp-ban',serverId:server.id,targetId,until,updatedAt,issuerId:state.userId,issuerRole:roleOf(server,state.userId),routeId:makeId()};
+  saveState();broadcast(server.transportId,packet);
+  if(server.ownerId===state.userId)broadcast(server.transportId,{kind:'server-sync',server:getServerManifest(server),ownerId:state.userId,routeId:makeId()});
+  disconnectServerMemberMedia(server,targetId);server.channels.forEach(ch=>{const c=findConversation(ch.id);if(c&&c.members[targetId])c.members[targetId].online=false;});
+  renderMembers();showToast('Member temporarily banned for '+minutes+' minute(s)');
+}
 function removeServerLocally(serverId,message){const server=findServer(serverId);if(!server)return;state.servers=state.servers.filter(item=>item.id!==serverId);state.conversations=state.conversations.filter(item=>item.serverId!==serverId);if(activeId&&!findConversation(activeId))activeId=null;saveState();renderAll();showToast(message||'You are no longer a member of this server');}
 function setServerRole(server,memberId,role){if(!server||server.ownerId!==state.userId)throw new Error('Only the server owner can change roles.');if(memberId===server.ownerId)throw new Error('The owner role cannot be changed.');if(!['admin','moderator','member'].includes(role))throw new Error('Choose a valid role.');server.roles=server.roles||{};server.roles[memberId]=role;server.masterUpdatedAt=Date.now();saveState();broadcast(server.transportId,{kind:'server-role',serverId:server.id,memberId,role,issuerId:state.userId,routeId:makeId()});broadcast(server.transportId,{kind:'server-sync',server:getServerManifest(server),ownerId:state.userId,routeId:makeId()});renderMembers();showToast('Role updated');}
 function moderateServerMember(server,targetId,action){if(!server||!canModerateServer(server,state.userId))throw new Error('You do not have permission to moderate this server.');if(targetId===server.ownerId||targetId===state.userId)throw new Error('You cannot remove the server owner or yourself here.');if(action==='ban'&&server.ownerId!==state.userId)throw new Error('Only the owner can ban members.');if(action==='ban'){server.banned=Array.from(new Set([...(server.banned||[]),targetId]));server.masterUpdatedAt=Date.now();}broadcast(server.transportId,{kind:action==='ban'?'server-ban':'server-kick',serverId:server.id,targetId,issuerId:state.userId,issuerRole:roleOf(server,state.userId),routeId:makeId()});if(server.ownerId===state.userId)broadcast(server.transportId,{kind:'server-sync',server:getServerManifest(server),ownerId:state.userId,routeId:makeId()});if(action==='ban')showToast('Member banned');else showToast('Member removed');if(action==='ban'||action==='kick')server.channels.forEach(ch=>{const c=findConversation(ch.id);if(c&&c.members[targetId])c.members[targetId].online=false;});saveState();renderMembers();}
@@ -202,7 +294,7 @@ function getTransportConversation(c){
 }
 function getServerManifest(server){
   if(!server)return null;
-  return {id:server.id,name:server.name,ownerId:server.ownerId,createdAt:server.createdAt,transportId:server.transportId,channels:(server.channels||[]).map(channel=>({...channel})),roles:{...(server.roles||{})},banned:(server.banned||[]).slice(),joinCode:server.joinCode||'',masterUpdatedAt:server.masterUpdatedAt||Date.now()};
+  return {id:server.id,name:server.name,ownerId:server.ownerId,createdAt:server.createdAt,transportId:server.transportId,channels:(server.channels||[]).map(channel=>({...channel})),roles:{...(server.roles||{})},banned:(server.banned||[]).slice(),mutedMembers:normalizeModerationRecords(server.mutedMembers),tempBans:normalizeModerationRecords(server.tempBans),joinCode:server.joinCode||'',masterUpdatedAt:server.masterUpdatedAt||Date.now()};
 }
 function upsertServerManifest(raw){
   const incoming=normalizeServerRecord(raw);if(!incoming)return null;
@@ -217,6 +309,8 @@ function upsertServerManifest(raw){
     server.transportId=incoming.transportId||server.transportId;
     server.roles={...(server.roles||{}),...(incoming.roles||{})};if(server.ownerId)server.roles[server.ownerId]='owner';
     server.banned=Array.from(new Set([...(server.banned||[]),...(incoming.banned||[])])).slice(0,500);
+    server.mutedMembers=mergeModerationRecords(server.mutedMembers,incoming.mutedMembers);
+    server.tempBans=mergeModerationRecords(server.tempBans,incoming.tempBans);
     server.joinCode=server.joinCode||incoming.joinCode||'';server.masterUpdatedAt=Math.max(server.masterUpdatedAt||0,incoming.masterUpdatedAt||0);
   }
   incoming.channels.forEach(channel=>{
@@ -252,7 +346,7 @@ function createServerChannel(server,name,kind,announce){
 }
 function createServer(name){
   const safeName=escName(name,48);if(!safeName)throw new Error('Enter a server name first.');
-  const server={id:makeId(),name:safeName,ownerId:state.userId,createdAt:Date.now(),transportId:'',channels:[],roles:{[state.userId]:'owner'},banned:[],joinCode:newCode(10),masterUpdatedAt:Date.now()};
+  const server={id:makeId(),name:safeName,ownerId:state.userId,createdAt:Date.now(),transportId:'',channels:[],roles:{[state.userId]:'owner'},banned:[],mutedMembers:{},tempBans:{},joinCode:newCode(10),masterUpdatedAt:Date.now()};
   state.servers.push(server);
   const general=createServerChannel(server,'general','text',false);
   createServerChannel(server,'Lounge','voice',false);
@@ -370,17 +464,43 @@ function renderMessages(){
 }
 function renderMembers(){
   const c=findConversation(activeId),list=$('membersList');list.textContent='';if(!c){$('memberCount').textContent='0';return;}
-  const server=c.serverId?findServer(c.serverId):null;
+  const server=c.serverId?findServer(c.serverId):null;if(server)refreshServerModeration(server);
   const members=Object.values(c.members).sort((a,b)=>(a.id===state.userId?-1:b.id===state.userId?1:(b.online?1:0)-(a.online?1:0)));
   $('memberCount').textContent=String(members.length);
   const online=members.filter(m=>m.id===state.userId||m.online),offline=members.filter(m=>m.id!==state.userId&&!m.online);
-  function addSection(label,items){if(!items.length)return;const h=document.createElement('div');h.className='member-section';h.textContent=label+' — '+items.length;list.appendChild(h);items.forEach(m=>{const row=document.createElement('div');row.className='member';const av=document.createElement('div');av.className='member-avatar'+((m.id===state.userId||m.online)?' online':'');av.textContent=initials(m.name);const names=document.createElement('div');names.style.minWidth='0';const n=document.createElement('div');n.className='member-name';n.textContent=m.id===state.userId?getName()+' (you)':m.name;const role=server?roleOf(server,m.id):'';const st=document.createElement('div');st.className='member-state';st.textContent=(m.id===state.userId?'This device':m.online?'Connected':'Offline')+(role?' · '+role:'');names.append(n,st);row.append(av,names);
-    if(server&&server.ownerId===state.userId&&m.id!==server.ownerId){const select=document.createElement('select');select.className='member-role-select';['admin','moderator','member'].forEach(value=>{const option=document.createElement('option');option.value=value;option.textContent=value;option.selected=role===value;select.appendChild(option);});select.onchange=()=>{try{setServerRole(server,m.id,select.value);}catch(error){showToast(error.message);renderMembers();}};row.appendChild(select);}
-    if(server&&canModerateServer(server,state.userId)&&m.id!==server.ownerId&&m.id!==state.userId){const kick=document.createElement('button');kick.className='member-moderate';kick.textContent='Kick';kick.onclick=()=>{if(confirm('Remove this member from the server?'))try{moderateServerMember(server,m.id,'kick');}catch(error){showToast(error.message);}};row.appendChild(kick);if(server.ownerId===state.userId){const ban=document.createElement('button');ban.className='member-moderate danger';ban.textContent='Ban';ban.onclick=()=>{if(confirm('Ban this member from the server?'))try{moderateServerMember(server,m.id,'ban');}catch(error){showToast(error.message);}};row.appendChild(ban);}}
-    list.appendChild(row);});}
+  function addSection(label,items){
+    if(!items.length)return;const h=document.createElement('div');h.className='member-section';h.textContent=label+' — '+items.length;list.appendChild(h);
+    items.forEach(m=>{
+      const row=document.createElement('div');row.className='member';
+      const av=document.createElement('div');av.className='member-avatar'+((m.id===state.userId||m.online)?' online':'');av.textContent=initials(m.name);
+      const names=document.createElement('div');names.style.minWidth='0';names.style.flex='1';
+      const n=document.createElement('div');n.className='member-name';n.textContent=m.id===state.userId?getName()+' (you)':m.name;
+      const role=server?roleOf(server,m.id):'',muted=server&&isServerMuted(server,m.id),tempBanned=server&&isServerTempBanned(server,m.id);
+      const st=document.createElement('div');st.className='member-state';
+      st.textContent=(m.id===state.userId?'This device':m.online?'Connected':'Offline')+(role?' · '+role:'')+(muted?' · muted until '+moderationUntilLabel(server.mutedMembers[m.id].until):'')+(tempBanned?' · temp banned until '+moderationUntilLabel(server.tempBans[m.id].until):'');
+      names.append(n,st);row.append(av,names);
+      if(server&&server.ownerId===state.userId&&m.id!==server.ownerId){
+        const select=document.createElement('select');select.className='member-role-select';['admin','moderator','member'].forEach(value=>{const option=document.createElement('option');option.value=value;option.textContent=value;option.selected=role===value;select.appendChild(option);});
+        select.onchange=()=>{try{setServerRole(server,m.id,select.value);}catch(error){showToast(error.message);renderMembers();}};row.appendChild(select);
+      }
+      if(server&&canModerateServer(server,state.userId)&&m.id!==server.ownerId&&m.id!==state.userId){
+        const mute=document.createElement('button');mute.className='member-moderate';mute.textContent=muted?'Unmute':'Mute';
+        mute.title=muted?'Remove this member’s mute':'Mute this member for a set number of minutes';
+        mute.onclick=()=>{try{if(muted)unmuteServerMember(server,m.id);else{const minutes=promptModerationMinutes('Mute this member',10);if(minutes!==null)setServerMemberMute(server,m.id,minutes);}}catch(error){showToast(error.message||'Could not update mute.');}};
+        row.appendChild(mute);
+        if(!tempBanned){const tempBan=document.createElement('button');tempBan.className='member-moderate danger';tempBan.textContent='Temp ban';tempBan.title='Temporarily block this member from the server';
+          tempBan.onclick=()=>{try{const minutes=promptModerationMinutes('Temporarily ban this member',60);if(minutes!==null&&confirm('Temporarily ban this member for '+minutes+' minute(s)?'))tempBanServerMember(server,m.id,minutes);}catch(error){showToast(error.message||'Could not temporarily ban this member.');}};
+          row.appendChild(tempBan);
+        }
+        const kick=document.createElement('button');kick.className='member-moderate';kick.textContent='Kick';kick.onclick=()=>{if(confirm('Remove this member from the server?'))try{moderateServerMember(server,m.id,'kick');}catch(error){showToast(error.message);}};row.appendChild(kick);
+        if(server.ownerId===state.userId){const ban=document.createElement('button');ban.className='member-moderate danger';ban.textContent='Ban';ban.onclick=()=>{if(confirm('Permanently ban this member from the server?'))try{moderateServerMember(server,m.id,'ban');}catch(error){showToast(error.message);}};row.appendChild(ban);}
+      }
+      list.appendChild(row);
+    });
+  }
   addSection('ONLINE',online);addSection('OFFLINE',offline);
   if(!members.length){const e=document.createElement('div');e.className='empty-list';e.textContent='No members yet.';list.appendChild(e);}
-  if(server){const note=document.createElement('div');note.className='server-role-note';note.textContent='Roles are cooperative permissions; this P2P space has no trusted moderation server.';list.appendChild(note);}
+  if(server){const note=document.createElement('div');note.className='server-role-note';note.textContent='Mute blocks server text, voice and video for the selected time. Temporary bans block server access until they expire. These are cooperative browser-side controls, not enforcement by a trusted server.';list.appendChild(note);}
 }
 function updateConnectionStatus(){const c=findConversation(activeId);if(!c){setStatus('Not connected');$('connectionPill').classList.remove('online');return;}const n=getOpenPeers(c.id).length;setStatus(n?`Connected · ${n} ${n===1?'peer':'peers'}`:'Not connected');$('connectionPill').classList.toggle('online',n>0);}
 function createConversation(type,name){
@@ -410,11 +530,13 @@ function findJoinedCall(map){
   return null;
 }
 function renderVoiceDock(){
-  const current=findConversation(activeId),currentState=current?getVoiceState(current.id):null;
+  const current=findConversation(activeId),canJoin=!!(current&&current.serverId&&current.channelKind==='voice');
+  const currentState=canJoin?getVoiceState(current.id):null;
   const joined=findJoinedCall(voiceByConversation),view=joined||(currentState&&Object.keys(currentState.participants||{}).length?{c:current,v:currentState}:null);
-  const button=$('voiceBtn');button.disabled=!current&&!joined;
-  $('voiceDockControls').classList.toggle('hidden',!view);
-  if(!view){button.textContent='🎙 Voice';return;}
+  const button=$('voiceBtn');button.disabled=!canJoin&&!joined;
+  button.title=canJoin?'Join this voice channel':'Voice is only available in server voice channels';
+  $('voiceDockControls').classList.toggle('hidden',!view||(!joined&&!canJoin));
+  if(!view){button.textContent=canJoin?'🎙 Voice':'Voice channels only';return;}
   const people=Object.values(view.v.participants||{}),isJoined=!!joined;
   button.textContent=isJoined?'🎙 In voice':people.length?'Join voice':'🎙 Voice';
   $('voiceJoinBtn').classList.toggle('hidden',isJoined||!people.length);
@@ -431,9 +553,9 @@ function markVoiceRoute(c,packet){const key=c.id+'|'+String(packet.routeId||'');
 function sendVoiceBroadcast(c,packet){const out={...packet,channelId:c.id,routeId:packet.routeId||makeId()};seenVoiceRoutes.add(c.id+'|'+out.routeId);broadcast(c.id,out);}
 function sendVoiceTargeted(c,packet){const out={...packet,channelId:c.id,signalId:packet.signalId||makeId()};seenVoiceSignals.add(c.id+'|'+out.signalId);broadcast(c.id,out);}
 function renderVoicePanel(){
-  const c=findConversation(activeId);let v=c?getVoiceState(c.id):null;
-  if(c&&c.channelKind==='voice'&&!v){v=makeVoiceState(c,'voice-'+c.id);voiceByConversation.set(c.id,v);}
-  if(!c||!v){$('voicePanel').classList.add('hidden');renderVoiceDock();return;}
+  const c=findConversation(activeId);let v=c&&c.serverId&&c.channelKind==='voice'?getVoiceState(c.id):null;
+  if(c&&c.serverId&&c.channelKind==='voice'&&!v){v=makeVoiceState(c,'voice-'+c.id);voiceByConversation.set(c.id,v);}
+  if(!c||!c.serverId||c.channelKind!=='voice'||!v){$('voicePanel').classList.add('hidden');renderVoiceDock();return;}
   const people=Object.values(v.participants||{});
   const visible=v.joined||people.length>0||c.channelKind==='voice';
   $('voicePanel').classList.toggle('hidden',!visible);
@@ -520,7 +642,8 @@ function handleVoicePacket(c,peer,packet){
   }
 }
 async function joinVoice(c){
-  if(!c)throw new Error('Open a conversation before joining voice.');
+  if(!c||!c.serverId||c.channelKind!=='voice')throw new Error('Voice is only available in a server voice channel.');
+  const server=findServer(c.serverId);if(server&&isServerBanned(server,state.userId))throw new Error('You are temporarily or permanently banned from this server.');if(server&&isServerMuted(server,state.userId))throw new Error('You are muted and cannot join voice until your mute expires.');
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('Microphone access is unavailable in this browser context. Use an up-to-date browser and allow microphone access.');
   const old=getVoiceState(c.id);if(old&&old.joined){if(activeId===c.id)renderVoicePanel();return;}
   // One active microphone session per browser tab avoids joining several rooms at once.
@@ -549,11 +672,13 @@ function toggleVoiceDeafen(){const entry=findJoinedCall(voiceByConversation);if(
 function makeVideoState(c,roomId){return {conversationId:c.id,roomId:roomId||'video-'+c.id,joined:false,watchOnly:false,stream:null,screenStream:null,screenTrack:null,cameraTrack:null,previewStream:null,muted:false,cameraOff:false,participants:{},peers:new Map(),tiles:new Map()};}
 function getVideoState(convId){return videoByConversation.get(convId)||null;}
 function renderVideoDock(){
-  const current=findConversation(activeId),currentState=current?getVideoState(current.id):null;
+  const current=findConversation(activeId),canJoin=!!(current&&current.serverId&&current.channelKind==='video');
+  const currentState=canJoin?getVideoState(current.id):null;
   const joined=findJoinedCall(videoByConversation),view=joined||(currentState&&Object.keys(currentState.participants||{}).length?{c:current,v:currentState}:null);
-  const button=$('videoBtn');button.disabled=!current&&!joined;
-  $('videoDockControls').classList.toggle('hidden',!view);
-  if(!view){button.textContent='▣ Go live';return;}
+  const button=$('videoBtn');button.disabled=!canJoin&&!joined;
+  button.title=canJoin?'Start or watch video in this channel':'Video is only available in server video channels';
+  $('videoDockControls').classList.toggle('hidden',!view||(!joined&&!canJoin));
+  if(!view){button.textContent=canJoin?'▣ Go live':'Video channels only';return;}
   const people=Object.values(view.v.participants||{});
   const isJoined=!!joined,watchOnly=!!(isJoined&&view.v.watchOnly);
   const streamers=people.filter(person=>person.id!==state.userId&&!person.watchOnly);
@@ -641,9 +766,9 @@ function ensureVideoTile(v,id,name,local){
   return tile;
 }
 function renderVideoPanel(){
-  const c=findConversation(activeId);let v=c?getVideoState(c.id):null;
-  if(c&&c.channelKind==='video'&&!v){v=makeVideoState(c,'video-'+c.id);videoByConversation.set(c.id,v);}
-  if(!c||!v){$('videoPanel').classList.add('hidden');renderVideoDock();return;}
+  const c=findConversation(activeId);let v=c&&c.serverId&&c.channelKind==='video'?getVideoState(c.id):null;
+  if(c&&c.serverId&&c.channelKind==='video'&&!v){v=makeVideoState(c,'video-'+c.id);videoByConversation.set(c.id,v);}
+  if(!c||!c.serverId||c.channelKind!=='video'||!v){$('videoPanel').classList.add('hidden');renderVideoDock();return;}
   const people=Object.values(v.participants||{});
   const streamers=people.filter(person=>person.id!==state.userId&&!person.watchOnly);
   const visible=v.joined||streamers.length>0||c.channelKind==='video';
@@ -794,7 +919,8 @@ function handleVideoPacket(c,peer,packet){
   }
 }
 async function watchVideo(c){
-  if(!c)throw new Error('Open the conversation with the live stream first.');
+  if(!c||!c.serverId||c.channelKind!=='video')throw new Error('Video is only available in a server video channel.');
+  const server=findServer(c.serverId);if(server&&isServerBanned(server,state.userId))throw new Error('You are temporarily or permanently banned from this server.');if(server&&isServerMuted(server,state.userId))throw new Error('You are muted and cannot watch video until your mute expires.');
   const current=getVideoState(c.id);
   if(current&&current.joined){
     if(current.watchOnly){if(activeId===c.id)renderVideoPanel();return;}
@@ -812,7 +938,8 @@ async function watchVideo(c){
   showToast('Watching stream · your camera and microphone are off');
 }
 async function joinVideo(c){
-  if(!c)throw new Error('Open a conversation before starting video.');
+  if(!c||!c.serverId||c.channelKind!=='video')throw new Error('Video is only available in a server video channel.');
+  const server=findServer(c.serverId);if(server&&isServerBanned(server,state.userId))throw new Error('You are temporarily or permanently banned from this server.');if(server&&isServerMuted(server,state.userId))throw new Error('You are muted and cannot join video until your mute expires.');
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('Camera and microphone access is unavailable here. Try a recent browser and open Orbit from a secure context or supported local file.');
   const old=getVideoState(c.id);if(old&&old.joined){if(activeId===c.id)renderVideoPanel();return;}
   Array.from(videoByConversation.entries()).forEach(([conversationId,other])=>{if(conversationId!==c.id&&other.joined)leaveVideo(findConversation(conversationId));});
@@ -1028,13 +1155,32 @@ function handlePacket(c,peer,packet){
       server.roles=server.roles||{};server.roles[String(packet.memberId)]=packet.role;server.masterUpdatedAt=Date.now();saveState();if(activeId&&findConversation(activeId)?.serverId===server.id)renderMembers();broadcast(server.transportId,packet,peer);
     }return;
   }
+  if(packet.kind==='server-mute'||packet.kind==='server-unmute'||packet.kind==='server-temp-ban'){
+    const server=findServer(String(packet.serverId||'')),issuer=String(packet.issuerId||''),target=String(packet.targetId||''),route=String(packet.routeId||''),routeKey=String(packet.serverId||'')+'|'+packet.kind+'|'+route;
+    if(!server||!target||!route||seenServerControlRoutes.has(routeKey))return;seenServerControlRoutes.add(routeKey);
+    const permitted=packet.issuerRole===roleOf(server,issuer)&&canModerateServer(server,issuer)&&target!==server.ownerId&&target!==issuer;
+    const until=Number(packet.until)||0,updatedAt=Number(packet.updatedAt)||Date.now(),validDuration=until>Date.now()&&until<=Date.now()+7*24*60*60*1000+60000;
+    if(!permitted||(packet.kind!=='server-unmute'&&!validDuration))return;
+    if(packet.kind==='server-temp-ban'){
+      server.tempBans=server.tempBans||{};server.tempBans[target]={until,updatedAt,issuerId:issuer,active:true};
+    }else{
+      server.mutedMembers=server.mutedMembers||{};server.mutedMembers[target]={until:packet.kind==='server-mute'?until:0,updatedAt,issuerId:issuer,active:packet.kind==='server-mute'};
+    }
+    server.masterUpdatedAt=updatedAt;
+    if(packet.kind==='server-temp-ban')server.channels.forEach(ch=>{const memberConversation=findConversation(ch.id);if(memberConversation&&memberConversation.members[target])memberConversation.members[target].online=false;});
+    disconnectServerMemberMedia(server,target);saveState();if(activeId&&findConversation(activeId)?.serverId===server.id)renderMembers();broadcast(server.transportId,packet,peer);
+    if(server.ownerId===state.userId)broadcast(server.transportId,{kind:'server-sync',server:getServerManifest(server),ownerId:state.userId,routeId:makeId()});
+    if(target===state.userId)showToast(packet.kind==='server-temp-ban'?'You were temporarily banned from this server':'You were muted by a server moderator');
+    return;
+  }
   if(packet.kind==='server-kick'||packet.kind==='server-ban'){
     const server=findServer(String(packet.serverId||'')),issuer=String(packet.issuerId||''),target=String(packet.targetId||''),route=String(packet.routeId||''),routeKey=String(packet.serverId||'')+'|'+packet.kind+'|'+route;
     if(!server||!route||seenServerControlRoutes.has(routeKey))return;seenServerControlRoutes.add(routeKey);
     const permitted=packet.issuerRole===roleOf(server,issuer)&&canModerateServer(server,issuer)&&(packet.kind!=='server-ban'||issuer===server.ownerId);
     if(permitted){
       if(packet.kind==='server-ban')server.banned=Array.from(new Set([...(server.banned||[]),target]));
-      server.channels.forEach(ch=>{const memberConversation=findConversation(ch.id);if(memberConversation&&memberConversation.members[target])memberConversation.members[target].online=false;});saveState();if(activeId&&findConversation(activeId)?.serverId===server.id)renderMembers();broadcast(server.transportId,packet,peer);
+      server.channels.forEach(ch=>{const memberConversation=findConversation(ch.id);if(memberConversation&&memberConversation.members[target])memberConversation.members[target].online=false;});
+      disconnectServerMemberMedia(server,target);saveState();if(activeId&&findConversation(activeId)?.serverId===server.id)renderMembers();broadcast(server.transportId,packet,peer);
       if(target===state.userId){removeServerLocally(server.id,packet.kind==='server-ban'?'You were banned from this server':'You were removed from this server');return;}
     }return;
   }
@@ -1054,6 +1200,8 @@ function handlePacket(c,peer,packet){
     const route=String(packet.routeId||makeId()),routeKey=existing.id+'|'+route;if(seenServerMasterSyncs.has(routeKey))return;seenServerMasterSyncs.add(routeKey);
     const server=upsertServerManifest(packet.server);
     if(server&&(server.banned||[]).includes(state.userId)){removeServerLocally(server.id,'This server has blocked your account');return;}
+    if(server&&isServerTempBanned(server,state.userId)){disconnectServerMemberMedia(server,state.userId);showToast('You are temporarily banned until '+moderationUntilLabel(server.tempBans[state.userId].until));}
+    if(server&&isServerMuted(server,state.userId)){disconnectServerMemberMedia(server,state.userId);showToast('You are muted until '+moderationUntilLabel(server.mutedMembers[state.userId].until));}
     if(server){saveState();renderSidebar();broadcast(server.transportId,{...packet,routeId:route},peer);}
     return;
   }
@@ -1068,11 +1216,28 @@ function handlePacket(c,peer,packet){
     if(activeId===target.id)renderMessages();
     return;
   }
-  if(typeof packet.kind==='string'&&packet.kind.startsWith('video-')){handleVideoPacket(c,peer,packet);return;}
-  if(typeof packet.kind==='string'&&packet.kind.startsWith('voice-')){handleVoicePacket(c,peer,packet);return;}
+  if(typeof packet.kind==='string'&&packet.kind.startsWith('video-')){
+    const server=c.serverId?findServer(c.serverId):null,senderId=String(packet.peerId||packet.fromId||'');
+    if(!c.serverId||c.channelKind!=='video')return;
+    if(server&&senderId&&(isServerBanned(server,senderId)||isServerMuted(server,senderId)))return;
+    if(server&&Array.isArray(packet.participants))packet={...packet,participants:packet.participants.filter(person=>person&& !isServerBanned(server,String(person.id||''))&&!isServerMuted(server,String(person.id||'')))};
+    handleVideoPacket(c,peer,packet);return;
+  }
+  if(typeof packet.kind==='string'&&packet.kind.startsWith('voice-')){
+    const server=c.serverId?findServer(c.serverId):null,senderId=String(packet.peerId||packet.fromId||'');
+    if(!c.serverId||c.channelKind!=='voice')return;
+    if(server&&senderId&&(isServerBanned(server,senderId)||isServerMuted(server,senderId)))return;
+    if(server&&Array.isArray(packet.participants))packet={...packet,participants:packet.participants.filter(person=>person&& !isServerBanned(server,String(person.id||''))&&!isServerMuted(server,String(person.id||'')))};
+    handleVoicePacket(c,peer,packet);return;
+  }
   if(packet.kind==='hello'){
     const id=String(packet.peerId||'');if(!id||id===state.userId)return;
-    const ownServer=c.serverId?findServer(c.serverId):null;if(ownServer&&ownServer.ownerId===state.userId&&(ownServer.banned||[]).includes(id)){sendPacket(peer,{kind:'server-ban',serverId:ownServer.id,targetId:id,issuerId:state.userId,issuerRole:'owner',routeId:makeId()});try{peer.dc.close();peer.pc.close();}catch(e){}return;}
+    const ownServer=c.serverId?findServer(c.serverId):null;
+    if(ownServer&&ownServer.ownerId===state.userId&&((ownServer.banned||[]).includes(id)||isServerTempBanned(ownServer,id))){
+      const temp=ownServer.tempBans&&ownServer.tempBans[id],blocked=!!(temp&&temp.active&&temp.until>Date.now());
+      sendPacket(peer,blocked?{kind:'server-temp-ban',serverId:ownServer.id,targetId:id,until:temp.until,updatedAt:temp.updatedAt,issuerId:state.userId,issuerRole:'owner',routeId:makeId()}:{kind:'server-ban',serverId:ownServer.id,targetId:id,issuerId:state.userId,issuerRole:'owner',routeId:makeId()});
+      try{peer.dc.close();peer.pc.close();}catch(e){}return;
+    }
     const isDirect=packet.direct===true;
     const isNew=addMember(c,id,packet.name||'Guest',true);if(c.serverId)addServerMember(c.serverId,id,packet.name||'Guest',true);presenceSeenAt.set(c.id+'|'+id,Date.now());
     if(isDirect){peer.remoteId=id;peer.remoteName=escName(packet.name,32)||'Guest';}
@@ -1106,7 +1271,7 @@ function handlePacket(c,peer,packet){
     const id=String(packet.id||makeId());if(c.messages.some(m=>m.id===id))return;
     const m={id,senderId:String(packet.senderId||''),name:escName(packet.name,32)||'Guest',text:String(packet.text).slice(0,4000),ts:Number(packet.ts)||Date.now(),system:false,attachments:Array.isArray(packet.attachments)?packet.attachments.slice(0,4):[]};
     if(m.senderId===state.userId)return;
-    const server=c.serverId?findServer(c.serverId):null;if(server&&(server.banned||[]).includes(m.senderId))return;
+    const server=c.serverId?findServer(c.serverId):null;if(server&&(isServerBanned(server,m.senderId)||isServerMuted(server,m.senderId)))return;
     c.messages.push(m);if(c.messages.length>1500)c.messages=c.messages.slice(-1500);c.updatedAt=Date.now();saveState();if(activeId===c.id)renderMessages();renderSidebar();notifyIncomingMessage(c,m);broadcast(c.id,{kind:'message',channelId:c.id,...m},peer);
   }
 }
@@ -1245,7 +1410,7 @@ async function joinStaticServerCode(rawCode){
 }
 function sendMessage(text,attachments){
   const c=findConversation(activeId);if(!c)return;const value=String(text||'').trim(),files=Array.isArray(attachments)?attachments:[];if(!value&&!files.length)return;
-  const server=c.serverId?findServer(c.serverId):null;if(server&&(server.banned||[]).includes(state.userId))throw new Error('You are banned from this server.');
+  const server=c.serverId?findServer(c.serverId):null;if(server&&isServerBanned(server,state.userId))throw new Error('You are temporarily or permanently banned from this server.');if(server&&isServerMuted(server,state.userId))throw new Error('You are muted and cannot send messages until your mute expires.');
   const msg={id:makeId(),senderId:state.userId,name:getName(),text:value.slice(0,4000),ts:Date.now(),system:false,attachments:files.slice(0,4)};
   c.messages.push(msg);if(c.messages.length>1500)c.messages=c.messages.slice(-1500);c.updatedAt=Date.now();saveState();renderMessages();renderSidebar();
   broadcast(c.id,{kind:'message',channelId:c.id,...msg});
@@ -1382,6 +1547,7 @@ setTimeout(()=>checkForUpdates(false),1800);
 setInterval(()=>{if(navigator.onLine)checkForUpdates(false);},6*60*60*1000);
 setInterval(()=>{if(document.visibilityState==='visible')signalSources.forEach((source,convId)=>{if(source&&source.readyState!==2){const c=findConversation(convId);if(c)publishSignal(c,{kind:'presence',online:true,peerId:state.userId,name:getName()});}});scanReconnectCandidates();},30*60*1000);
 setInterval(scanReconnectCandidates,30000);
+setInterval(()=>{(state.servers||[]).forEach(server=>refreshServerModeration(server));},30000);
 hydrateFromDatabase();
 if(!window.RTCPeerConnection){$('welcome').querySelector('p').textContent='This browser does not support WebRTC. Try a recent version of Chrome, Firefox, Safari, or Edge.';}
 // Keep local presence accurate when the app returns to the foreground.
