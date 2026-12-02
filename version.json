@@ -1,6 +1,6 @@
 {
-  "version": "2.8.0",
-  "file": "Nacreline-legacy.html",
-  "packageUrl": "https://github.com/adagor320/p2p-messenger/archive/refs/heads/main.zip",
-  "releaseNotes": "Rebrand the client as Nacreline Messenger, use nacreline.js and nacreline.css, and let server moderators remove individual attachments as well as messages. Deletions sync to connected peers and remain in local history tombstones."
+  "version": "2.8.1",
+  "file": "index.html",
+  "packageUrl": "https://github.com/adagor320/nacreline-messenger/archive/refs/heads/main.zip",
+  "releaseNotes": "Adds moderator Unban controls for permanent and temporary bans. Unban actions sync across connected peers, and owner metadata syncs the authoritative permanent-ban list."
 }
