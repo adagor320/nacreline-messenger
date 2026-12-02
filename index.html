@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#1e1f22">
 <title>Orbit — P2P Chat</title>
-<link rel="stylesheet" href="styles.css?v=2.3.1">
+<link rel="stylesheet" href="styles.css?v=2.3.2">
 
 </head>
 <body>
@@ -73,18 +73,18 @@
         <div class="video-controls">
           <button class="primary-btn" id="videoJoinBtn">Join video</button>
           <button class="secondary-btn hidden" id="videoMuteBtn" aria-pressed="false">Mute mic</button>
-          <button class="secondary-btn hidden" id="videoCameraBtn" aria-pressed="false">Turn camera off</button>
-          <button class="danger-btn hidden" id="videoLeaveBtn">Leave video</button>
+          <button class="secondary-btn hidden" id="videoCameraBtn" aria-pressed="false" title="Stop sending your camera while staying in the call">Stop showing video</button>
+          <button class="danger-btn hidden" id="videoLeaveBtn" title="Leave the video call">Leave video call</button>
         </div>
       </section>
       <section class="voice-panel hidden" id="voicePanel" aria-label="Voice room controls">
-        <div class="voice-info"><span class="voice-pulse"></span><div><strong id="voiceTitle">Voice room</strong><small id="voiceStatus">No one is connected</small></div></div>
+        <div class="voice-info"><span class="voice-pulse"></span><div><strong id="voiceTitle">Voice room</strong><small id="voiceStatus">No one is connected</small><span class="call-subtitle">VOICE CHANNEL</span></div></div>
         <div class="voice-participants" id="voiceParticipants"></div>
         <div class="voice-controls">
           <button class="primary-btn" id="voiceJoinBtn">Join voice</button>
           <button class="secondary-btn hidden" id="voiceMuteBtn" aria-pressed="false">Mute mic</button>
           <button class="secondary-btn hidden" id="voiceDeafenBtn" aria-pressed="false">Deafen</button>
-          <button class="danger-btn hidden" id="voiceLeaveBtn">Leave voice</button>
+          <button class="danger-btn hidden" id="voiceLeaveBtn" title="Leave voice chat without leaving text messages">Leave voice chat</button>
         </div>
       </section>
       <div class="composer-wrap">
@@ -171,7 +171,7 @@
 </div>
 <div class="toast" id="toast" role="status"></div>
 
-<script src="app.js?v=2.3.1"></script>
+<script src="app.js?v=2.3.2"></script>
 
 </body>
 </html>
