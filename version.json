@@ -1,6 +1,6 @@
 {
-  "version": "2.6.1",
+  "version": "2.6.2",
   "file": "Orbit-legacy.html",
   "packageUrl": "https://github.com/adagor320/p2p-messenger/archive/refs/heads/main.zip",
-  "releaseNotes": "Add independent collapse/expand controls for the conversations and members sidebars, remember sidebar visibility on this device, and add fullscreen controls to each video tile with browser-native fullscreen plus a visual fullscreen fallback."
+  "releaseNotes": "Add a collapsible chat drawer on the right side of fullscreen video, with live message updates and in-fullscreen text sending."
 }
