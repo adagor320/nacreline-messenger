@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#1e1f22">
 <title>Orbit — P2P Chat</title>
-<link rel="stylesheet" href="styles.css?v=2.3.3">
+<link rel="stylesheet" href="styles.css?v=2.4.0">
 
 </head>
 <body>
@@ -48,8 +48,6 @@
       <div class="chat-heading"><div class="eyebrow" id="headerEyebrow">PRIVATE MESSAGES</div><h1 id="chatTitle">Welcome to Orbit</h1></div>
       <div class="top-actions">
         <span class="conn-pill" id="connectionPill">Not connected</span>
-        <button class="secondary-btn" id="voiceBtn" title="Start or join voice chat" disabled>🎙 Voice</button>
-        <button class="secondary-btn" id="videoBtn" title="Start or join video chat" disabled>▣ Video</button>
         <button class="secondary-btn update-btn" id="checkUpdateBtn" title="Check for app updates">↻ Updates</button>
         <button class="secondary-btn" id="joinBtn">Join</button>
         <button class="primary-btn" id="inviteBtn" disabled>＋ Invite</button>
@@ -70,29 +68,36 @@
       <section class="video-panel hidden" id="videoPanel" aria-label="Video room">
         <div class="video-panel-head"><div><strong id="videoTitle">Video room</strong><small id="videoStatus">No one is connected</small></div><span class="video-live">LIVE</span></div>
         <div class="video-grid" id="videoGrid"></div>
-        <div class="video-controls">
-          <button class="primary-btn" id="videoJoinBtn">Join video</button>
-          <button class="secondary-btn hidden" id="videoMuteBtn" aria-pressed="false">Mute mic</button>
-          <button class="secondary-btn hidden" id="videoCameraBtn" aria-pressed="false" title="Stop sending your camera while staying in the call">Stop showing video</button>
-          <button class="danger-btn hidden" id="videoLeaveBtn" title="Leave the video call">Leave video call</button>
-        </div>
       </section>
       <section class="voice-panel hidden" id="voicePanel" aria-label="Voice room controls">
         <div class="voice-info"><span class="voice-pulse"></span><div><strong id="voiceTitle">Voice room</strong><small id="voiceStatus">No one is connected</small><span class="call-subtitle">VOICE CHANNEL</span></div></div>
         <div class="voice-participants" id="voiceParticipants"></div>
-        <div class="voice-controls">
-          <button class="primary-btn" id="voiceJoinBtn">Join voice</button>
-          <button class="secondary-btn hidden" id="voiceMuteBtn" aria-pressed="false">Mute mic</button>
-          <button class="secondary-btn hidden" id="voiceDeafenBtn" aria-pressed="false">Deafen</button>
-          <button class="danger-btn hidden" id="voiceLeaveBtn" title="Leave voice chat without leaving text messages">Leave voice chat</button>
-        </div>
       </section>
       <div class="composer-wrap">
         <form class="composer" id="messageForm">
           <textarea id="messageInput" rows="1" maxlength="4000" placeholder="Message this conversation…" aria-label="Message"></textarea>
           <button id="sendBtn" type="submit" title="Send message" aria-label="Send message">➤</button>
         </form>
-        <div class="composer-foot"><span>Enter to send · Shift + Enter for a new line</span><span id="saveState">Saved locally</span></div>
+        <div class="composer-foot">
+          <div class="media-dock" id="mediaDock" aria-label="Voice and video controls">
+            <button class="dock-main voice" id="voiceBtn" title="Start or join voice chat" disabled>🎙 Voice</button>
+            <button class="dock-main video" id="videoBtn" title="Start or join video chat" disabled>▣ Video</button>
+            <div class="dock-extras hidden" id="voiceDockControls" aria-label="Voice controls">
+              <button class="dock-control hidden" id="voiceJoinBtn" title="Join voice">Join</button>
+              <button class="dock-control hidden" id="voiceMuteBtn" aria-pressed="false" title="Mute microphone">Mic</button>
+              <button class="dock-control hidden" id="voiceDeafenBtn" aria-pressed="false" title="Deafen">Deafen</button>
+              <button class="dock-control leave hidden" id="voiceLeaveBtn" title="Leave voice chat">Leave voice</button>
+            </div>
+            <div class="dock-extras hidden" id="videoDockControls" aria-label="Video controls">
+              <button class="dock-control hidden" id="videoJoinBtn" title="Join video">Join</button>
+              <button class="dock-control hidden" id="videoMuteBtn" aria-pressed="false" title="Mute microphone">Mic</button>
+              <button class="dock-control hidden" id="videoCameraBtn" aria-pressed="false" title="Stop showing video">Camera</button>
+              <button class="dock-control leave hidden" id="videoLeaveBtn" title="Leave video call">Leave video</button>
+            </div>
+          </div>
+          <span class="composer-hint">Enter to send · Shift + Enter for a new line</span>
+          <span id="saveState">Saved locally</span>
+        </div>
       </div>
     </section>
   </main>
@@ -171,7 +176,7 @@
 </div>
 <div class="toast" id="toast" role="status"></div>
 
-<script src="app.js?v=2.3.3"></script>
+<script src="app.js?v=2.4.0"></script>
 
 </body>
 </html>
