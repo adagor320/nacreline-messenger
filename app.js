@@ -122,8 +122,8 @@ function openDatabase(){
     try{
       const req=indexedDB.open('orbit-p2p-chat-db',2);
       req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains('snapshots'))db.createObjectStore('snapshots');if(!db.objectStoreNames.contains('attachments'))db.createObjectStore('attachments');};
-      req.onsuccess=()=>resolve(req.result);
-      req.onerror=()=>resolve(null);
+      req.onsuccess=()=>{const db=req.result;db.onversionchange=()=>{try{db.close();}catch(e){}dbPromise=null;};resolve(db);};
+      req.onerror=()=>resolve(null);req.onblocked=()=>resolve(null);
     }catch(e){resolve(null);}
   });
   return dbPromise;
@@ -218,7 +218,7 @@ function upsertServerManifest(raw){
 function addServerMember(serverId,id,name,online){
   const server=findServer(serverId);if(!server)return;
   (server.channels||[]).forEach(channel=>{const c=findConversation(channel.id);if(c)addMember(c,id,name,online);});
-  if(server.ownerId===state.userId&&id!==state.userId&&!server.roles[id]){server.roles[id]='member';server.masterUpdatedAt=Date.now();saveState();broadcast(server.transportId,{kind:'server-sync',server:getServerManifest(server),ownerId:state.userId});}
+  if(server.ownerId===state.userId&&id!==state.userId&&!server.roles[id]){server.roles[id]='member';server.masterUpdatedAt=Date.now();saveState();broadcast(server.transportId,{kind:'server-sync',server:getServerManifest(server),ownerId:state.userId,routeId:makeId()});}
 }
 function createServerChannel(server,name,kind,announce){
   if(!server)throw new Error('Choose a server first.');
