@@ -1086,6 +1086,57 @@ async function joinShortCode(code){
   const reply=await createReply(offer);const post=await fetch(NTFY+topic(code,'a'),{method:'POST',body:reply});if(!post.ok)throw new Error('Could not send the reply through the short-code relay.');return true;
 }
 
+async function startServerJoinListener(server){
+  if(!server||server.ownerId!==state.userId||!server.joinCode||!window.EventSource)return false;
+  const existing=serverJoinSources.get(server.id);if(existing&&existing.readyState!==2)return true;
+  try{
+    const source=new EventSource(NTFY+topic(server.joinCode,'req')+'/sse');serverJoinSources.set(server.id,source);
+    source.onmessage=async event=>{
+      let request;try{const envelope=JSON.parse(event.data);request=JSON.parse(envelope.message||'{}');}catch(e){return;}
+      const requestId=String(request.requestId||'').toUpperCase();if(!/^[A-Z2-9]{8}$/.test(requestId)||serverJoinRequestsSeen.has(server.id+'|'+requestId))return;
+      serverJoinRequestsSeen.add(server.id+'|'+requestId);if(serverJoinRequestsSeen.size>1000)serverJoinRequestsSeen.clear();
+      const current=findServer(server.id),transport=current&&findConversation(current.transportId);if(!current||current.ownerId!==state.userId||!transport)return;
+      try{
+        const offer=await makeInvite(transport);
+        const posted=await fetch(NTFY+topic(current.joinCode,'offer-'+requestId),{method:'POST',headers:{'Content-Type':'text/plain'},body:offer});
+        if(!posted.ok)throw new Error('Could not publish a fresh server invite.');
+        const answerSource=new EventSource(NTFY+topic(current.joinCode,'answer-'+requestId)+'/sse');serverAnswerSources.set(requestId,answerSource);
+        answerSource.onmessage=async answerEvent=>{
+          let value='';try{const envelope=JSON.parse(answerEvent.data);value=String(envelope.message||'');}catch(e){return;}
+          if(!value)return;answerSource.close();serverAnswerSources.delete(requestId);
+          try{await connectAnswer(value);showToast('A member joined '+current.name);}catch(error){console.warn('Static server-code answer failed',error);}
+        };
+      }catch(error){console.warn('Could not service static server join request',error);}
+    };
+    source.onerror=()=>{};
+    return true;
+  }catch(error){console.warn('Could not start server join-code listener',error);return false;}
+}
+async function joinStaticServerCode(rawCode){
+  const code=String(rawCode||'').trim().toUpperCase();if(!/^[A-Z2-9]{10}$/.test(code))throw new Error('Enter the 10-character server join code.');
+  if(!window.EventSource)throw new Error('This browser does not support the live join-code listener. Use a regular invite instead.');
+  const requestId=newCode(8);
+  return new Promise(async(resolve,reject)=>{
+    let done=false,source=null,timer=null;
+    const finish=(error)=>{if(done)return;done=true;if(timer)clearTimeout(timer);if(source)source.close();if(error)reject(error);else resolve(true);};
+    timer=setTimeout(()=>finish(new Error('No server owner responded. Ask them to open Orbit and try again, or use a regular invite.')),45000);
+    try{
+      source=new EventSource(NTFY+topic(code,'offer-'+requestId)+'/sse');
+      source.onmessage=async event=>{
+        let offer='';try{const envelope=JSON.parse(event.data);offer=String(envelope.message||'');}catch(e){return;}
+        if(!offer)return;source.close();source=null;
+        try{
+          const reply=await createReply(offer);
+          const response=await fetch(NTFY+topic(code,'answer-'+requestId),{method:'POST',headers:{'Content-Type':'text/plain'},body:reply});
+          if(!response.ok)throw new Error('Could not send the join response. Use a regular invite instead.');
+          finish();showToast('Join request sent · waiting for the server owner');
+        }catch(error){finish(error);}
+      };
+      const posted=await fetch(NTFY+topic(code,'req'),{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({requestId,fromId:state.userId,fromName:getName(),sentAt:Date.now()})});
+      if(!posted.ok)throw new Error('The join-code relay could not be reached.');
+    }catch(error){finish(error);}
+  });
+}
 function sendMessage(text,attachments){
   const c=findConversation(activeId);if(!c)return;const value=String(text||'').trim(),files=Array.isArray(attachments)?attachments:[];if(!value&&!files.length)return;
   const server=c.serverId?findServer(c.serverId):null;if(server&&(server.banned||[]).includes(state.userId))throw new Error('You are banned from this server.');
@@ -1112,7 +1163,7 @@ function showChannelModal(){
 }
 function updateCreateLabel(){$('createNameLabel').textContent=selectedType==='group'?'What should the group be called?':'What should this DM be called?';$('createName').placeholder=selectedType==='group'?'e.g. Weekend plans':'Their name (e.g. Alex)';}
 function createAndInvite(){const name=escName($('createName').value,48);const c=createConversation(selectedType,name);closeModal('createModal');openInvite(c);}
-function openInvite(c){const conv=c||findConversation(activeId);if(!conv)return;activeId=conv.id;$('inviteOut').textContent='Your invite code will appear here.';$('answerInput').value='';$('copyInviteBtn').disabled=true;$('inviteStatus').textContent='';$('connectStatus').textContent='';showModal('inviteModal');}
+function openInvite(c){const conv=c||findConversation(activeId);if(!conv)return;activeId=conv.id;$('inviteOut').textContent='Your invite code will appear here.';$('answerInput').value='';$('copyInviteBtn').disabled=true;$('inviteStatus').textContent='';$('connectStatus').textContent='';const server=conv.serverId?findServer(conv.serverId):null;$('serverStaticCodeWrap').classList.toggle('hidden',!server);if(server){$('serverStaticCodeValue').textContent=server.joinCode||'Not available';startServerJoinListener(server);}showModal('inviteModal');}
 function loadTurnFields(){try{const t=JSON.parse(localStorage.getItem(TURN_KEY)||'null');if(t){$('turnUrl').value=t.urls||'';$('turnUser').value=t.username||'';$('turnPass').value=t.credential||'';}}catch(e){}}
 
 // GitHub-backed updater. ZIP downloads keep index.html, styles.css, and app.js in sync.
@@ -1204,7 +1255,7 @@ document.querySelectorAll('.modal-backdrop').forEach(m=>m.addEventListener('clic
 document.addEventListener('keydown',e=>{if(e.key==='Escape')document.querySelectorAll('.modal-backdrop.show').forEach(m=>closeModal(m.id));});
 
 // Startup and persistence recovery
-loadLocal();updateIdentity();loadTurnFields();renderAll();
+loadLocal();updateIdentity();loadTurnFields();applySettings();renderAll();state.servers.forEach(server=>startServerJoinListener(server));
 $('installedVersion').textContent=APP_VERSION;
 // Check once on startup, then periodically while online. Users always choose whether to download.
 setTimeout(()=>checkForUpdates(false),1800);
