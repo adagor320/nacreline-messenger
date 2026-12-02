@@ -17,17 +17,19 @@ Create a direct message or group, then share an invite code. Text messages are r
 
 ## Voice rooms
 
-Open a conversation and select **Voice**. The browser asks for microphone permission. Participants can join the same voice room, mute their microphones, deafen playback, and leave voice independently of text chat.
+Open a conversation and select **Voice**. The browser asks for microphone permission. Participants can join the same voice room, mute their microphones, deafen playback, and use **Leave voice chat** to leave voice independently of text chat.
 
 Voice audio is peer-to-peer mesh. Each participant connects directly to other active voice participants, so larger rooms use more device and network resources.
 
 ## Video calls
 
-Open a conversation and select **Video**. Allow camera and microphone access. Participants can mute their microphone, turn their camera off, and leave the video room without leaving text chat.
+Open a conversation and select **Video**. Allow camera and microphone access. Participants can mute their microphone, stop showing video (which releases the camera while keeping call audio connected), turn the camera back on, or leave the video call without leaving text chat.
 
 Video and audio media are sent directly between participants using WebRTC peer connections negotiated over the conversation's existing data-channel network. Group video uses a peer-to-peer mesh, not a media server, so bandwidth and CPU use grow with the number of participants. Orbit does not record or store call media.
 
 For best results, use a recent Chrome, Edge, Firefox, or Safari browser with camera/microphone permission. If a local `file://` launch blocks media devices, use the browser's supported secure context (for example, localhost or HTTPS).
+
+The call panels use compact controls. **Leave voice chat** ends only the voice session; **Stop showing video** turns off the camera while keeping call audio active.
 
 ## Updates
 
