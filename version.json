@@ -1,6 +1,6 @@
 {
-  "version": "2.6.2",
+  "version": "2.7.0",
   "file": "Orbit-legacy.html",
   "packageUrl": "https://github.com/adagor320/p2p-messenger/archive/refs/heads/main.zip",
-  "releaseNotes": "Add a collapsible chat drawer on the right side of fullscreen video, with live message updates and in-fullscreen text sending."
+  "releaseNotes": "Restrict voice calls to voice channels and video calls to video channels. Add timed server mutes and temporary bans with automatic expiry and sync across connected peers."
 }
