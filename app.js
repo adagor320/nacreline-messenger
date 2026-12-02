@@ -567,7 +567,7 @@ async function toggleVideoCamera(){
 }
 
 function updateConversationActivity(c){c.updatedAt=Date.now();state.updatedAt=Date.now();if(activeId===c.id){renderMembers();updateConnectionStatus();}renderSidebar();}
-function signalingTopic(c){return 'orbitchat-'+String(c.id||'').replace(/[^A-Za-z0-9_-]/g,'').slice(0,48)+'-reconnect';}
+function signalingTopic(c){return 'orbit-'+String(c.id||'').replace(/[^A-Za-z0-9_-]/g,'').slice(0,48)+'-r';}
 async function publishSignal(c,packet,keepalive){
   if(!c||!c.id)return false;
   const envelope={app:'orbit-p2p',conversationId:c.id,sentAt:Date.now(),fromId:state.userId,fromName:getName(),...packet};
@@ -583,7 +583,7 @@ function startSignaling(c){
     const source=new EventSource(NTFY+signalingTopic(c)+'/sse');signalSources.set(c.id,source);
     source.onopen=()=>{publishSignal(c,{kind:'presence',online:true,peerId:state.userId,name:getName()});};
     source.onmessage=event=>{
-      let packet;try{packet=JSON.parse(event.data);}catch(error){return;}
+      let packet;try{const envelope=JSON.parse(event.data);packet=typeof envelope.message==='string'?JSON.parse(envelope.message):(envelope.message||envelope);}catch(error){return;}
       if(!packet||packet.conversationId!==c.id||packet.fromId===state.userId)return;
       if(packet.sentAt&&Date.now()-Number(packet.sentAt)>120000)return;
       handlePersistentSignal(c,packet).catch(error=>console.warn('Orbit reconnect signal failed:',error));
