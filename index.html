@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#1e1f22">
 <title>Orbit — P2P Chat</title>
-<link rel="stylesheet" href="styles.css?v=2.4.1">
+<link rel="stylesheet" href="styles.css?v=2.5.0">
 
 </head>
 <body>
@@ -21,15 +21,17 @@
 
   <aside class="sidebar" id="sidebar" aria-label="Conversations">
     <div class="sb-head">
-      <div><div class="eyebrow">YOUR SPACE</div><h2>Messages</h2></div>
+      <div><div class="eyebrow">YOUR SPACE</div><h2 id="sidebarTitle">Messages</h2></div>
       <button class="icon-btn" id="newBtn" title="New conversation" aria-label="New conversation">＋</button>
     </div>
-    <div class="quick-actions">
+    <div class="quick-actions" id="quickActions">
       <button id="newDmBtn">＋ Direct message</button>
       <button id="newGroupBtn">＋ Group</button>
     </div>
-    <div class="search-wrap"><input id="search" type="search" placeholder="Search conversations" autocomplete="off"></div>
-    <div class="section-label"><span>DIRECT MESSAGES & GROUPS</span><span id="convCount">0</span></div>
+    <div class="search-wrap"><input id="search" type="search" placeholder="Search conversations and channels" autocomplete="off"></div>
+    <div class="server-heading"><span>SERVER SPACES</span><button class="icon-btn" id="createServerBtn" title="Create a server">＋</button></div>
+    <div id="serverList"></div>
+    <div class="section-label"><span id="navSectionTitle">DIRECT MESSAGES & GROUPS</span><span class="section-actions"><span id="convCount">0</span><button class="icon-btn hidden" id="addChannelBtn" title="Add a channel">＋</button></span></div>
     <div id="conversationList"><div class="empty-list">Your conversations will appear here.<br>Start a DM or make a group.</div></div>
     <div class="sb-call-dock">
       <div class="media-dock" id="mediaDock" aria-label="Voice and video controls">
@@ -75,8 +77,8 @@
     <section class="welcome" id="welcome">
       <div class="welcome-card">
         <div class="welcome-mark">✦</div>
-        <h2>Your conversations, all in one place.</h2>
-        <p>Start a private DM, make a group chat, or join with an invite code. Messages are saved on this device as you send them.</p>
+        <h2>Your spaces, all in one place.</h2>
+        <p>Create a server with dedicated text, voice, and video channels, start a group chat, or join with an invite code.</p>
         <div class="welcome-actions"><button class="primary-btn" id="welcomeDm">New direct message</button><button class="secondary-btn" id="welcomeGroup">Create a group</button><button class="secondary-btn" id="welcomeJoin">Join a chat</button></div>
       </div>
     </section>
@@ -91,7 +93,7 @@
         <div class="voice-info"><span class="voice-pulse"></span><div><strong id="voiceTitle">Voice room</strong><small id="voiceStatus">No one is connected</small><span class="call-subtitle">VOICE CHANNEL</span></div></div>
         <div class="voice-participants" id="voiceParticipants"></div>
       </section>
-      <div class="composer-wrap">
+      <div class="composer-wrap" id="composerWrap">
         <form class="composer" id="messageForm">
           <textarea id="messageInput" rows="1" maxlength="4000" placeholder="Message this conversation…" aria-label="Message"></textarea>
           <button id="sendBtn" type="submit" title="Send message" aria-label="Send message">➤</button>
@@ -121,10 +123,30 @@
   </div>
 </div>
 
+<!-- Create a server space -->
+<div class="modal-backdrop" id="serverModal" role="dialog" aria-modal="true" aria-labelledby="serverModalTitle">
+  <div class="modal">
+    <div class="modal-head"><div><h2 id="serverModalTitle">Create a server</h2><p>Make a shared space with separate text, voice, and video channels.</p></div><button class="close-btn" data-close="serverModal" aria-label="Close">×</button></div>
+    <div class="field"><label for="serverNameInput">Server name</label><input id="serverNameInput" maxlength="48" placeholder="e.g. Game night, Study group, Friends"></div>
+    <p class="muted-copy">Orbit creates #general, a voice Lounge, and a video Stage by default. You can add more channels afterward.</p>
+    <div class="modal-actions"><button class="primary-btn" id="serverCreateConfirm">Create server</button><button class="secondary-btn" data-close="serverModal">Cancel</button></div>
+  </div>
+</div>
+
+<!-- Add a channel to the selected server -->
+<div class="modal-backdrop" id="channelModal" role="dialog" aria-modal="true" aria-labelledby="channelModalTitle">
+  <div class="modal">
+    <div class="modal-head"><div><h2 id="channelModalTitle">Add a channel</h2><p>Choose what people will use this channel for.</p></div><button class="close-btn" data-close="channelModal" aria-label="Close">×</button></div>
+    <div class="field"><label for="channelNameInput">Channel name</label><input id="channelNameInput" maxlength="48" placeholder="e.g. announcements, music, watch-party"></div>
+    <div class="field"><label for="channelKindInput">Channel type</label><select id="channelKindInput"><option value="text">Text channel</option><option value="voice">Voice channel</option><option value="video">Video channel</option></select></div>
+    <div class="modal-actions"><button class="primary-btn" id="channelCreateConfirm">Create channel</button><button class="secondary-btn" data-close="channelModal">Cancel</button></div>
+  </div>
+</div>
+
 <!-- Invite a person into the current conversation -->
 <div class="modal-backdrop" id="inviteModal" role="dialog" aria-modal="true" aria-labelledby="inviteTitle">
   <div class="modal">
-    <div class="modal-head"><div><h2 id="inviteTitle">Invite people</h2><p>Share an invite with someone. Each conversation has its own separate connection.</p></div><button class="close-btn" data-close="inviteModal" aria-label="Close">×</button></div>
+    <div class="modal-head"><div><h2 id="inviteTitle">Invite people</h2><p>Share an invite with someone. From a server channel, the invite includes the server and its channel list.</p></div><button class="close-btn" data-close="inviteModal" aria-label="Close">×</button></div>
     <div class="field"><label>1. Generate a private invite</label><div class="modal-actions" style="margin-top:0"><button class="primary-btn" id="makeInviteBtn">Generate invite code</button><button class="secondary-btn" id="copyInviteBtn" disabled>Copy invite</button><button class="secondary-btn" id="shortCodeBtn">Create short code</button></div><div id="inviteOut" class="code-box" style="margin-top:9px">Your invite code will appear here.</div><div class="modal-status" id="inviteStatus"></div></div>
     <div class="hr"></div>
     <div class="field"><label for="answerInput">2. Paste their reply code here</label><textarea id="answerInput" placeholder="Paste the reply code they send back"></textarea><div class="modal-actions"><button class="primary-btn" id="connectAnswerBtn">Connect</button></div><div class="modal-status" id="connectStatus"></div></div>
@@ -136,7 +158,7 @@
 <!-- Join an invite -->
 <div class="modal-backdrop" id="joinModal" role="dialog" aria-modal="true" aria-labelledby="joinTitle">
   <div class="modal">
-    <div class="modal-head"><div><h2 id="joinTitle">Join a conversation</h2><p>Paste the invite you received. Your reply completes the peer-to-peer connection.</p></div><button class="close-btn" data-close="joinModal" aria-label="Close">×</button></div>
+    <div class="modal-head"><div><h2 id="joinTitle">Join a chat or server</h2><p>Paste an invite you received. Server invites bring in the shared channel list; the peer-to-peer reply completes the connection.</p></div><button class="close-btn" data-close="joinModal" aria-label="Close">×</button></div>
     <div class="field"><label for="joinInviteInput">1. Invite code</label><textarea id="joinInviteInput" placeholder="Paste the invite code here"></textarea><div class="modal-actions"><button class="primary-btn" id="makeReplyBtn">Create reply code</button></div></div>
     <div class="field"><label>2. Send this reply back to the inviter</label><div class="code-box" id="replyOut">Your reply code will appear here.</div><div class="modal-actions"><button class="secondary-btn" id="copyReplyBtn" disabled>Copy reply</button></div><div class="modal-status" id="joinStatus"></div></div>
     <div class="hr"></div>
@@ -175,7 +197,7 @@
 </div>
 <div class="toast" id="toast" role="status"></div>
 
-<script src="app.js?v=2.4.1"></script>
+<script src="app.js?v=2.5.0"></script>
 
 </body>
 </html>
