@@ -868,18 +868,18 @@ function handlePacket(c,peer,packet){
   }
   if(packet.kind==='server-sync'&&packet.server){
     const server=upsertServerManifest(packet.server);
-    if(server&&Array.isArray(packet.channels)){
-      packet.channels.forEach(item=>{
-        const target=findConversation(String(item.id||''));if(!target)return;
-        const known=new Set(target.messages.map(message=>message.id));
-        (Array.isArray(item.messages)?item.messages.slice(-300):[]).forEach(message=>{
-          if(!message||!message.id||known.has(String(message.id))||typeof message.text!=='string')return;
-          known.add(String(message.id));target.messages.push({id:String(message.id),senderId:String(message.senderId||''),name:escName(message.name,32)||'Guest',text:String(message.text).slice(0,4000),ts:Number(message.ts)||Date.now(),system:!!message.system});
-        });
-        target.messages=target.messages.slice(-1500);
-      });
-      saveState();renderSidebar();if(activeServerId===server.id&&activeId&&findConversation(activeId))renderMessages();
-    }
+    if(server){saveState();renderSidebar();}
+    return;
+  }
+  if(packet.kind==='server-channel-sync'&&packet.channel){
+    const target=findConversation(String(packet.channel.id||''));if(!target||!target.serverId)return;
+    const known=new Set(target.messages.map(message=>message.id));
+    (Array.isArray(packet.channel.messages)?packet.channel.messages.slice(-8):[]).forEach(message=>{
+      if(!message||!message.id||known.has(String(message.id))||typeof message.text!=='string')return;
+      known.add(String(message.id));target.messages.push({id:String(message.id),senderId:String(message.senderId||''),name:escName(message.name,32)||'Guest',text:String(message.text).slice(0,4000),ts:Number(message.ts)||Date.now(),system:!!message.system});
+    });
+    target.messages=target.messages.slice(-1500);saveState();renderSidebar();
+    if(activeId===target.id)renderMessages();
     return;
   }
   if(typeof packet.kind==='string'&&packet.kind.startsWith('video-')){handleVideoPacket(c,peer,packet);return;}
@@ -930,7 +930,12 @@ function wire(pc,dc,convId,remoteName){
     const myMember=current.members[state.userId];if(myMember){myMember.name=getName();myMember.online=true;}
     if(current.serverId){
       const server=findServer(current.serverId);
-      if(server)sendPacket(peer,{kind:'server-sync',server:getServerManifest(server),channels:state.conversations.filter(channel=>channel.serverId===server.id).map(channel=>({id:channel.id,messages:channel.messages.slice(-300)}))});
+      if(server){
+        sendPacket(peer,{kind:'server-sync',server:getServerManifest(server)});
+        state.conversations.filter(channel=>channel.serverId===server.id&&channel.messages.length).forEach(channel=>{
+          sendPacket(peer,{kind:'server-channel-sync',channel:{id:channel.id,messages:channel.messages.slice(-8)}});
+        });
+      }
     }else if(current.messages.length)sendPacket(peer,{kind:'sync',messages:current.messages.slice(-300)});
     updateConversationActivity(current);if(activeId===convId)updateConnectionStatus();
   };
