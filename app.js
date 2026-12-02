@@ -50,6 +50,7 @@ const incomingAttachments = new Map();
 const serverJoinSources = new Map();
 const serverAnswerSources = new Map();
 const serverJoinRequestsSeen = new Set();
+const serverJoinLastIssued = new Map();
 const seenServerMasterRequests = new Set();
 const seenServerMasterSyncs = new Set();
 const seenServerControlRoutes = new Set();
@@ -134,7 +135,23 @@ async function readDatabase(){
 }
 function dataUrlToBlob(value){const parts=String(value||'').split(',');if(parts.length<2)throw new Error('Attachment backup data is invalid.');const match=parts[0].match(/data:([^;]+);base64/);const binary=atob(parts[1]);const bytes=new Uint8Array(binary.length);for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);return new Blob([bytes],{type:match?match[1]:'application/octet-stream'});}
 function blobToDataUrl(blob){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(new Error('Could not prepare attachment fallback storage.'));reader.readAsDataURL(blob);});}
-async function storeAttachmentBlob(id,blob){if(!(blob instanceof Blob))throw new Error('Attachment data is unavailable.');const db=await openDatabase();if(db){return new Promise((resolve,reject)=>{try{const tx=db.transaction('attachments','readwrite');tx.objectStore('attachments').put(blob,String(id));tx.oncomplete=()=>resolve(true);tx.onerror=()=>reject(new Error('Attachment storage failed.'));tx.onabort=()=>reject(new Error('Attachment storage was interrupted.'));}catch(e){reject(e);}});}if(blob.size>ATTACHMENT_FALLBACK_MAX)throw new Error('IndexedDB is unavailable. Only small files (180 KB or less) can use the local-storage fallback.');try{localStorage.setItem(ATTACHMENT_FALLBACK_PREFIX+id,await blobToDataUrl(blob));return true;}catch(e){throw new Error('No supported attachment storage is available. Export a backup or use a smaller file.');}}
+async function storeAttachmentBlob(id,blob){
+  if(!(blob instanceof Blob))throw new Error('Attachment data is unavailable.');
+  const saveSmallFallback=async()=>{
+    if(blob.size>ATTACHMENT_FALLBACK_MAX)throw new Error('IndexedDB storage failed. Only small files (180 KB or less) can use the local-storage fallback.');
+    try{localStorage.setItem(ATTACHMENT_FALLBACK_PREFIX+id,await blobToDataUrl(blob));return true;}
+    catch(error){throw new Error('No supported attachment storage is available. Export a backup or use a smaller file.');}
+  };
+  const db=await openDatabase();
+  if(db){
+    try{return await new Promise((resolve,reject)=>{
+      try{const tx=db.transaction('attachments','readwrite');tx.objectStore('attachments').put(blob,String(id));tx.oncomplete=()=>resolve(true);tx.onerror=()=>reject(new Error('Attachment storage failed.'));tx.onabort=()=>reject(new Error('Attachment storage was interrupted.'));}
+      catch(error){reject(error);}
+    });}
+    catch(error){console.warn('IndexedDB attachment write failed; trying local fallback:',error);}
+  }
+  return saveSmallFallback();
+}
 async function getAttachmentBlob(id){const db=await openDatabase();if(db){const found=await new Promise(resolve=>{try{const tx=db.transaction('attachments','readonly'),req=tx.objectStore('attachments').get(String(id));req.onsuccess=()=>resolve(req.result||null);req.onerror=()=>resolve(null);}catch(e){resolve(null);}});if(found)return found;}try{const raw=localStorage.getItem(ATTACHMENT_FALLBACK_PREFIX+id);return raw?dataUrlToBlob(raw):null;}catch(e){return null;}}
 function roleOf(server,memberId){if(!server)return 'member';if(memberId===server.ownerId)return 'owner';return ['owner','admin','moderator','member'].includes(server.roles&&server.roles[memberId])?server.roles[memberId]:'member';}
 function canManageServer(server,memberId){const role=roleOf(server,memberId);return role==='owner'||role==='admin';}
@@ -1112,6 +1129,7 @@ async function startServerJoinListener(server){
       let request;try{const envelope=JSON.parse(event.data);request=JSON.parse(envelope.message||'{}');}catch(e){return;}
       if((server.banned||[]).includes(String(request.fromId||'')))return;
       const requestId=String(request.requestId||'').toUpperCase();if(!/^[A-Z2-9]{8}$/.test(requestId)||serverJoinRequestsSeen.has(server.id+'|'+requestId))return;
+      const lastIssued=serverJoinLastIssued.get(server.id)||0;if(Date.now()-lastIssued<1800||serverAnswerSources.size>=6)return;serverJoinLastIssued.set(server.id,Date.now());
       serverJoinRequestsSeen.add(server.id+'|'+requestId);if(serverJoinRequestsSeen.size>1000)serverJoinRequestsSeen.clear();
       const current=findServer(server.id),transport=current&&findConversation(current.transportId);if(!current||current.ownerId!==state.userId||!transport)return;
       try{
@@ -1124,6 +1142,7 @@ async function startServerJoinListener(server){
         };
         const posted=await fetch(NTFY+topic(current.joinCode,'offer-'+requestId),{method:'POST',headers:{'Content-Type':'text/plain'},body:offer});
         if(!posted.ok){answerSource.close();serverAnswerSources.delete(requestId);throw new Error('Could not publish a fresh server invite.');}
+        setTimeout(()=>{if(serverAnswerSources.get(requestId)===answerSource){answerSource.close();serverAnswerSources.delete(requestId);}},60000);
       }catch(error){console.warn('Could not service static server join request',error);}
     };
     source.onerror=()=>{};
