@@ -680,7 +680,7 @@ function markPresence(c,id,name,online){
   const key=c.id+'|'+id,wasOnline=!!(c.members[id]&&c.members[id].online);
   if(online){
     presenceSeenAt.set(key,Date.now());
-    addMember(c,id,name||'Guest',true);
+    addMember(c,id,name||'Guest',true);if(c.serverId)addServerMember(c.serverId,id,name||'Guest',true);
   }else{
     presenceSeenAt.delete(key);
     if(c.members[id])c.members[id].online=false;
@@ -913,8 +913,13 @@ function sendMessage(text){
 function resizeComposer(){const t=$('messageInput');t.style.height='auto';t.style.height=Math.min(t.scrollHeight,140)+'px';}
 async function copyText(text){try{await navigator.clipboard.writeText(text);showToast('Copied to clipboard');}catch(e){const ta=document.createElement('textarea');ta.value=text;document.body.appendChild(ta);ta.select();try{document.execCommand('copy');showToast('Copied to clipboard');}catch(x){showToast('Copy failed — select the code manually');}ta.remove();}}
 function exportBackup(){const blob=new Blob([JSON.stringify(makeSnapshot(),null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='orbit-chat-backup-'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);showToast('Backup exported');}
-function importBackup(file){return new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>{try{const data=JSON.parse(r.result);if(!data||!Array.isArray(data.conversations))throw new Error('That file is not an Orbit chat backup.');const incoming=data.conversations.map(normalizeConversation).filter(Boolean);const byId=new Map(state.conversations.map(c=>[c.id,c]));incoming.forEach(c=>{const old=byId.get(c.id);if(!old)byId.set(c.id,c);else{const known=new Set(old.messages.map(m=>m.id));c.messages.forEach(m=>{if(!known.has(m.id))old.messages.push(m);});old.messages=old.messages.slice(-1500);Object.assign(old.members,c.members);old.updatedAt=Math.max(old.updatedAt,c.updatedAt);}});state.conversations=Array.from(byId.values());saveState();renderAll();resolve();}catch(e){reject(e);}};r.onerror=()=>reject(new Error('Could not read that file.'));r.readAsText(file);});}
+function importBackup(file){return new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>{try{const data=JSON.parse(r.result);if(!data||!Array.isArray(data.conversations))throw new Error('That file is not an Orbit chat backup.');if(Array.isArray(data.servers))data.servers.map(normalizeServerRecord).filter(Boolean).forEach(server=>upsertServerManifest(server));const incoming=data.conversations.map(normalizeConversation).filter(Boolean);const byId=new Map(state.conversations.map(c=>[c.id,c]));incoming.forEach(c=>{const old=byId.get(c.id);if(!old)byId.set(c.id,c);else{const known=new Set(old.messages.map(m=>m.id));c.messages.forEach(m=>{if(!known.has(m.id))old.messages.push(m);});old.messages=old.messages.slice(-1500);Object.assign(old.members,c.members);old.updatedAt=Math.max(old.updatedAt,c.updatedAt);}});state.conversations=Array.from(byId.values());saveState();renderAll();resolve();}catch(e){reject(e);}};r.onerror=()=>reject(new Error('Could not read that file.'));r.readAsText(file);});}
 function showCreate(type){selectedType=type||'dm';document.querySelectorAll('.type-option').forEach(b=>b.classList.toggle('active',b.dataset.type===selectedType));updateCreateLabel();$('createName').value='';showModal('createModal');}
+function showServerModal(){$('serverNameInput').value='';showModal('serverModal');}
+function showChannelModal(){
+  if(!findServer(activeServerId)){showToast('Select a server first');return;}
+  $('channelNameInput').value='';$('channelKindInput').value='text';showModal('channelModal');
+}
 function updateCreateLabel(){$('createNameLabel').textContent=selectedType==='group'?'What should the group be called?':'What should this DM be called?';$('createName').placeholder=selectedType==='group'?'e.g. Weekend plans':'Their name (e.g. Alex)';}
 function createAndInvite(){const name=escName($('createName').value,48);const c=createConversation(selectedType,name);closeModal('createModal');openInvite(c);}
 function openInvite(c){const conv=c||findConversation(activeId);if(!conv)return;activeId=conv.id;$('inviteOut').textContent='Your invite code will appear here.';$('answerInput').value='';$('copyInviteBtn').disabled=true;$('inviteStatus').textContent='';$('connectStatus').textContent='';showModal('inviteModal');}
@@ -974,6 +979,8 @@ async function downloadAvailableUpdate(){
 
 // Main interactions
 $('newBtn').onclick=()=>showCreate('dm');$('newDmBtn').onclick=()=>showCreate('dm');$('newGroupBtn').onclick=()=>showCreate('group');$('railNew').onclick=()=>showCreate('dm');$('welcomeDm').onclick=()=>showCreate('dm');$('welcomeGroup').onclick=()=>showCreate('group');
+$('createServerBtn').onclick=showServerModal;$('serverCreateConfirm').onclick=()=>{try{createServerFromModal();}catch(error){showToast(error.message||'Could not create the server.');}};
+$('addChannelBtn').onclick=showChannelModal;$('channelCreateConfirm').onclick=()=>{try{createChannelFromModal();}catch(error){showToast(error.message||'Could not create the channel.');}};
 $('welcomeJoin').onclick=()=>showModal('joinModal');$('joinBtn').onclick=()=>showModal('joinModal');$('inviteBtn').onclick=()=>openInvite();
 document.querySelectorAll('[data-type]').forEach(b=>b.addEventListener('click',()=>{selectedType=b.dataset.type;document.querySelectorAll('.type-option').forEach(x=>x.classList.toggle('active',x===b));updateCreateLabel();}));
 $('createConfirm').onclick=createAndInvite;$('search').addEventListener('input',renderSidebar);
