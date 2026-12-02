@@ -9,7 +9,7 @@ const ID_KEY = 'orbit-p2p-user-id';
 const NTFY = 'https://ntfy.sh/';
 const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 // Auto-updates are read from this public GitHub repository. Bump version.json with each release.
-const APP_VERSION = '2.3.2';
+const APP_VERSION = '2.3.3';
 const UPDATE_OWNER = 'adagor320';
 const UPDATE_REPO = 'p2p-messenger';
 const UPDATE_BRANCH = 'main';
@@ -700,7 +700,7 @@ async function checkForUpdates(manual){
     const response=await fetch(updateManifestUrl()+'?t='+Date.now(),{cache:'no-store',headers:{'Accept':'application/json'}});
     if(!response.ok)throw new Error(`GitHub returned HTTP ${response.status}.`);
     const manifest=await response.json();
-    if(!manifest||typeof manifest.version!=='string'||!/^\\d+\\.\\d+\\.\\d+/.test(manifest.version))throw new Error('The GitHub version.json file is missing a valid version number.');
+    if(!manifest||typeof manifest.version!=='string'||!/^[0-9]+\.[0-9]+\.[0-9]+/.test(manifest.version))throw new Error('The GitHub version.json file is missing a valid version number.');
     try{localStorage.setItem(UPDATE_CHECK_KEY,String(Date.now()));}catch(storageError){}
     if(compareVersions(manifest.version,APP_VERSION)>0){
       const packageUrl=String(manifest.packageUrl||updateZipUrl());
