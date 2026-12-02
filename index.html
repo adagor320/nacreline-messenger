@@ -31,6 +31,24 @@
     <div class="search-wrap"><input id="search" type="search" placeholder="Search conversations" autocomplete="off"></div>
     <div class="section-label"><span>DIRECT MESSAGES & GROUPS</span><span id="convCount">0</span></div>
     <div id="conversationList"><div class="empty-list">Your conversations will appear here.<br>Start a DM or make a group.</div></div>
+    <div class="sb-call-dock">
+      <div class="media-dock" id="mediaDock" aria-label="Voice and video controls">
+        <button class="dock-main voice" id="voiceBtn" title="Start or join voice chat" disabled>🎙 Voice</button>
+        <button class="dock-main video" id="videoBtn" title="Start or join video chat" disabled>▣ Video</button>
+        <div class="dock-extras hidden" id="voiceDockControls" aria-label="Voice controls">
+          <button class="dock-control hidden" id="voiceJoinBtn" title="Join voice">Join voice</button>
+          <button class="dock-control hidden" id="voiceMuteBtn" aria-pressed="false" title="Mute microphone">Mic</button>
+          <button class="dock-control hidden" id="voiceDeafenBtn" aria-pressed="false" title="Deafen">Deafen</button>
+          <button class="dock-control leave hidden" id="voiceLeaveBtn" title="Leave voice chat">Leave voice</button>
+        </div>
+        <div class="dock-extras hidden" id="videoDockControls" aria-label="Video controls">
+          <button class="dock-control hidden" id="videoJoinBtn" title="Join video">Join video</button>
+          <button class="dock-control hidden" id="videoMuteBtn" aria-pressed="false" title="Mute microphone">Mic</button>
+          <button class="dock-control hidden" id="videoCameraBtn" aria-pressed="false" title="Stop showing video">Camera</button>
+          <button class="dock-control leave hidden" id="videoLeaveBtn" title="Leave video call">Leave video</button>
+        </div>
+      </div>
+    </div>
     <div class="sb-footer">
       <div class="user-orb" id="sideUser">G</div>
       <div class="user-meta"><strong id="sideName">Guest</strong><small>● Saved on this device</small></div>
@@ -78,26 +96,7 @@
           <textarea id="messageInput" rows="1" maxlength="4000" placeholder="Message this conversation…" aria-label="Message"></textarea>
           <button id="sendBtn" type="submit" title="Send message" aria-label="Send message">➤</button>
         </form>
-        <div class="composer-foot">
-          <div class="media-dock" id="mediaDock" aria-label="Voice and video controls">
-            <button class="dock-main voice" id="voiceBtn" title="Start or join voice chat" disabled>🎙 Voice</button>
-            <button class="dock-main video" id="videoBtn" title="Start or join video chat" disabled>▣ Video</button>
-            <div class="dock-extras hidden" id="voiceDockControls" aria-label="Voice controls">
-              <button class="dock-control hidden" id="voiceJoinBtn" title="Join voice">Join</button>
-              <button class="dock-control hidden" id="voiceMuteBtn" aria-pressed="false" title="Mute microphone">Mic</button>
-              <button class="dock-control hidden" id="voiceDeafenBtn" aria-pressed="false" title="Deafen">Deafen</button>
-              <button class="dock-control leave hidden" id="voiceLeaveBtn" title="Leave voice chat">Leave voice</button>
-            </div>
-            <div class="dock-extras hidden" id="videoDockControls" aria-label="Video controls">
-              <button class="dock-control hidden" id="videoJoinBtn" title="Join video">Join</button>
-              <button class="dock-control hidden" id="videoMuteBtn" aria-pressed="false" title="Mute microphone">Mic</button>
-              <button class="dock-control hidden" id="videoCameraBtn" aria-pressed="false" title="Stop showing video">Camera</button>
-              <button class="dock-control leave hidden" id="videoLeaveBtn" title="Leave video call">Leave video</button>
-            </div>
-          </div>
-          <span class="composer-hint">Enter to send · Shift + Enter for a new line</span>
-          <span id="saveState">Saved locally</span>
-        </div>
+        <div class="composer-foot"><span>Enter to send · Shift + Enter for a new line</span><span id="saveState">Saved locally</span></div>
       </div>
     </section>
   </main>
