@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#1e1f22">
 <title>Orbit — P2P Chat</title>
-<link rel="stylesheet" href="styles.css?v=2.6.0">
+<link rel="stylesheet" href="styles.css?v=2.6.1">
 
 </head>
 <body>
@@ -63,6 +63,7 @@
 
   <main class="workspace">
     <header class="topbar">
+      <button class="icon-btn sidebar-toggle" id="toggleSidebarBtn" type="button" aria-label="Hide conversations sidebar" aria-pressed="false" title="Hide conversations sidebar">◧</button>
       <button class="icon-btn mobile-nav" id="mobileNav" aria-label="Open conversations">☰</button>
       <div class="chat-avatar" id="headerAvatar">✉</div>
       <div class="chat-heading"><div class="eyebrow" id="headerEyebrow">PRIVATE MESSAGES</div><h1 id="chatTitle">Welcome to Orbit</h1></div>
@@ -72,6 +73,7 @@
         <button class="secondary-btn" id="joinBtn">Join</button>
         <button class="primary-btn" id="inviteBtn" disabled>＋ Invite</button>
       </div>
+      <button class="icon-btn sidebar-toggle" id="toggleMembersBtn" type="button" aria-label="Hide members sidebar" aria-pressed="false" title="Hide members sidebar">◨</button>
     </header>
 
     <section class="welcome" id="welcome">
@@ -204,7 +206,7 @@
 </div>
 <div class="toast" id="toast" role="status"></div>
 
-<script src="app.js?v=2.6.0"></script>
+<script src="app.js?v=2.6.1"></script>
 
 </body>
 </html>
