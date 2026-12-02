@@ -139,28 +139,45 @@ function preview(c){const m=lastMessage(c);if(!m)return c.type==='group'?'Group 
 function timeLabel(ts){const d=new Date(ts||Date.now()),now=new Date();if(d.toDateString()===now.toDateString())return d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});return d.toLocaleDateString([],{month:'numeric',day:'numeric'});}
 function updateIdentity(){const n=getName();$('sideName').textContent=n;$('railUser').textContent=initials(n);$('sideUser').textContent=initials(n);$('profileName').value=n;}
 function renderSidebar(){
-  const list=$('conversationList'),q=$('search').value.trim().toLowerCase();list.textContent='';
-  const cs=sortConversations().filter(c=>!q||(c.name+' '+preview(c)).toLowerCase().includes(q));
-  $('convCount').textContent=String(state.conversations.length);
-  if(!cs.length){const empty=document.createElement('div');empty.className='empty-list';empty.textContent=q?'No matching conversations.':'Your conversations will appear here. Start a DM or make a group.';list.appendChild(empty);return;}
+  const query=$('search').value.trim().toLowerCase(),servers=$('serverList');servers.textContent='';
+  const dmMode=document.createElement('button');dmMode.type='button';dmMode.className='server-switch'+(!activeServerId?' active':'');dmMode.textContent='✉ Direct messages';dmMode.onclick=()=>{activeServerId=null;renderSidebar();const first=sortConversations().find(c=>!c.serverId);if(first)openConversation(first.id);};servers.appendChild(dmMode);
+  (state.servers||[]).forEach(server=>{
+    const btn=document.createElement('button');btn.type='button';btn.className='server-switch'+(activeServerId===server.id?' active':'');btn.title=server.name;btn.textContent=initials(server.name).slice(0,2)+'  '+server.name;
+    btn.onclick=()=>{activeServerId=server.id;const channels=(server.channels||[]).map(ch=>findConversation(ch.id)).filter(Boolean);const target=channels.find(ch=>ch.channelKind==='text')||channels[0];renderSidebar();if(target)openConversation(target.id);else{$('sidebarTitle').textContent=server.name;$('navSectionTitle').textContent='CHANNELS';$('conversationList').textContent='';}};
+    servers.appendChild(btn);
+  });
+  const list=$('conversationList');list.textContent='';
+  const server=findServer(activeServerId);
+  $('sidebarTitle').textContent=server?server.name:'Messages';
+  $('quickActions').classList.toggle('hidden',!!server);
+  $('addChannelBtn').classList.toggle('hidden',!server);
+  $('navSectionTitle').textContent=server?'CHANNELS':'DIRECT MESSAGES & GROUPS';
+  let cs=server?(server.channels||[]).map(ch=>findConversation(ch.id)).filter(Boolean):sortConversations().filter(c=>!c.serverId);
+  if(query)cs=cs.filter(c=>(c.name+' '+preview(c)).toLowerCase().includes(query));
+  $('convCount').textContent=String(cs.length);
+  if(!cs.length){const empty=document.createElement('div');empty.className='empty-list';empty.textContent=query?'No matching channels.':server?'No channels yet. Add a channel to this server.':'Your conversations will appear here. Start a DM, create a group, or make a server.';list.appendChild(empty);return;}
   cs.forEach(c=>{
     const btn=document.createElement('button');btn.className='conv-item'+(c.id===activeId?' active':'');btn.type='button';btn.addEventListener('click',()=>{openConversation(c.id);$('sidebar').classList.remove('mobile-open');});
-    const av=document.createElement('div');av.className='conv-avatar'+(c.type==='group'?' group':'');av.textContent=c.type==='group'?'♧':initials(c.name);
-    if(c.type==='dm'&&Object.values(c.members).some(m=>m.id!==state.userId&&m.online)){const dot=document.createElement('i');dot.className='online-dot';av.appendChild(dot);}
+    const av=document.createElement('div');av.className='conv-avatar'+(c.type==='group'?' group':'');
+    const kind=c.channelKind||'text';av.textContent=c.serverId ? (kind==='voice' ? '◖))' : kind==='video' ? '▣' : '#') : (c.type==='group' ? '♧' : initials(c.name));
+    if(!c.serverId&&c.type==='dm'&&Object.values(c.members).some(m=>m.id!==state.userId&&m.online)){const dot=document.createElement('i');dot.className='online-dot';av.appendChild(dot);}
     const copy=document.createElement('div');copy.className='conv-copy';
     const row=document.createElement('div');row.className='conv-title-row';const title=document.createElement('div');title.className='conv-title';title.textContent=c.name;const time=document.createElement('div');time.className='conv-time';time.textContent=lastMessage(c)?timeLabel(lastMessage(c).ts):'';row.append(title,time);
-    const p=document.createElement('div');p.className='conv-preview';p.textContent=preview(c);copy.append(row,p);btn.append(av,copy);list.appendChild(btn);
+    const p=document.createElement('div');p.className='conv-preview';p.textContent=c.serverId ? (kind==='voice' ? 'Voice channel' : kind==='video' ? 'Video stage' : preview(c)) : preview(c);copy.append(row,p);btn.append(av,copy);list.appendChild(btn);
   });
 }
 function openConversation(id){
-  const c=findConversation(id);if(!c)return;activeId=id;startSignaling(c);
+  const c=findConversation(id);if(!c)return;activeId=id;activeServerId=c.serverId||null;startSignaling(c);
   $('welcome').classList.add('hidden');$('chatView').style.display='flex';$('inviteBtn').disabled=false;
   $('headerAvatar').textContent=c.type==='group'?'♧':initials(c.name);$('headerAvatar').className='chat-avatar'+(c.type==='group'?' group':'');
-  $('headerEyebrow').textContent=c.type==='group'?'GROUP CHAT':'DIRECT MESSAGE';$('chatTitle').textContent=c.name;
+  const kind=c.channelKind||'text',server=findServer(c.serverId);
+  $('headerEyebrow').textContent=server?server.name.toUpperCase()+' · '+kind.toUpperCase()+' CHANNEL':c.type==='group'?'GROUP CHAT':'DIRECT MESSAGE';
+  $('chatTitle').textContent=server ? ((kind==='text'?'# ':kind==='voice'?'◖)) ':'▣ ')+c.name) : c.name;
+  $('log').classList.toggle('hidden',kind!=='text');$('composerWrap').classList.toggle('hidden',kind!=='text');
   renderSidebar();renderMessages();renderMembers();renderVoicePanel();renderVideoPanel();updateConnectionStatus();$('messageInput').placeholder='Message '+c.name+'…';
   setTimeout(()=>$('messageInput').focus(),20);
 }
-function renderAll(){updateIdentity();renderSidebar();if(activeId&&findConversation(activeId))openConversation(activeId);else if(state.conversations.length){openConversation(sortConversations()[0].id);}else{$('welcome').classList.remove('hidden');$('chatView').style.display='none';$('inviteBtn').disabled=true;setStatus('Not connected');}}
+function renderAll(){updateIdentity();renderSidebar();if(activeId&&findConversation(activeId))openConversation(activeId);else if(state.servers&&state.servers.length&&state.servers[0].channels.length){openConversation(state.servers[0].channels[0].id);}else if(state.conversations.length){openConversation(sortConversations()[0].id);}else{$('welcome').classList.remove('hidden');$('chatView').style.display='none';$('inviteBtn').disabled=true;setStatus('Not connected');}}
 function addSystemMessage(c,text){const msg={id:makeId(),senderId:'',name:'System',text,ts:Date.now(),system:true};c.messages.push(msg);c.updatedAt=Date.now();if(c.messages.length>1500)c.messages=c.messages.slice(-1500);saveState();if(activeId===c.id)renderMessages();renderSidebar();}
 function renderMessages(){
   const c=findConversation(activeId);if(!c)return;const log=$('log');const wasNearBottom=log.scrollHeight-log.scrollTop-log.clientHeight<100;log.textContent='';let lastDate='';
@@ -187,7 +204,8 @@ function renderMembers(){
 }
 function updateConnectionStatus(){const c=findConversation(activeId);if(!c){setStatus('Not connected');$('connectionPill').classList.remove('online');return;}const n=getOpenPeers(c.id).length;setStatus(n?`Connected · ${n} ${n===1?'peer':'peers'}`:'Not connected');$('connectionPill').classList.toggle('online',n>0);}
 function createConversation(type,name){
-  const c={id:makeId(),type:type==='group'?'group':'dm',name:escName(name,48)||(type==='group'?'New group':'New DM'),createdAt:Date.now(),updatedAt:Date.now(),members:{},messages:[]};
+  activeServerId=null;
+  const c={id:makeId(),type:type==='group'?'group':'dm',name:escName(name,48)||(type==='group'?'New group':'New DM'),createdAt:Date.now(),updatedAt:Date.now(),serverId:'',channelKind:'text',members:{},messages:[]};
   c.members[state.userId]={id:state.userId,name:getName(),online:true,joinedAt:Date.now()};state.conversations.push(c);saveState();openConversation(c.id);return c;
 }
 function addMember(c,id,name,online){
