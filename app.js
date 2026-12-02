@@ -248,13 +248,14 @@ function renderVoiceDock(){
 }
 function voiceParticipant(v,id,name,muted,deafened){if(!id)return null;const old=v.participants[id]||{};v.participants[id]={id:String(id),name:escName(name||old.name||'Guest',32)||'Guest',muted:muted===undefined?!!old.muted:!!muted,deafened:deafened===undefined?!!old.deafened:!!deafened};return v.participants[id];}
 function markVoiceRoute(c,packet){const key=c.id+'|'+String(packet.routeId||'');if(!packet.routeId||seenVoiceRoutes.has(key))return false;seenVoiceRoutes.add(key);return true;}
-function sendVoiceBroadcast(c,packet){const out={...packet,routeId:packet.routeId||makeId()};seenVoiceRoutes.add(c.id+'|'+out.routeId);broadcast(c.id,out);}
-function sendVoiceTargeted(c,packet){const out={...packet,signalId:packet.signalId||makeId()};seenVoiceSignals.add(c.id+'|'+out.signalId);broadcast(c.id,out);}
+function sendVoiceBroadcast(c,packet){const out={...packet,channelId:c.id,routeId:packet.routeId||makeId()};seenVoiceRoutes.add(c.id+'|'+out.routeId);broadcast(c.id,out);}
+function sendVoiceTargeted(c,packet){const out={...packet,channelId:c.id,signalId:packet.signalId||makeId()};seenVoiceSignals.add(c.id+'|'+out.signalId);broadcast(c.id,out);}
 function renderVoicePanel(){
-  const c=findConversation(activeId),v=c?getVoiceState(c.id):null;
+  const c=findConversation(activeId);let v=c?getVoiceState(c.id):null;
+  if(c&&c.channelKind==='voice'&&!v){v=makeVoiceState(c,'voice-'+c.id);voiceByConversation.set(c.id,v);}
   if(!c||!v){$('voicePanel').classList.add('hidden');renderVoiceDock();return;}
   const people=Object.values(v.participants||{});
-  const visible=v.joined||people.length>0;
+  const visible=v.joined||people.length>0||c.channelKind==='voice';
   $('voicePanel').classList.toggle('hidden',!visible);
   $('voiceTitle').textContent=c.name+' · Voice';
   $('voiceStatus').textContent=v.joined?`You are connected · ${people.length} ${people.length===1?'person':'people'} in voice`:people.length?`${people.length} ${people.length===1?'person is':'people are'} in voice · join to talk`:'Voice room is available';
@@ -397,8 +398,8 @@ function videoParticipant(v,id,name,muted,cameraOff,watchOnly){
   return v.participants[id];
 }
 function markVideoRoute(c,packet){const key=c.id+'|'+String(packet.routeId||'');if(!packet.routeId||seenVideoRoutes.has(key))return false;seenVideoRoutes.add(key);return true;}
-function sendVideoBroadcast(c,packet){const out={...packet,routeId:packet.routeId||makeId()};seenVideoRoutes.add(c.id+'|'+out.routeId);broadcast(c.id,out);}
-function sendVideoTargeted(c,packet){const out={...packet,signalId:packet.signalId||makeId()};seenVideoSignals.add(c.id+'|'+out.signalId);broadcast(c.id,out);}
+function sendVideoBroadcast(c,packet){const out={...packet,channelId:c.id,routeId:packet.routeId||makeId()};seenVideoRoutes.add(c.id+'|'+out.routeId);broadcast(c.id,out);}
+function sendVideoTargeted(c,packet){const out={...packet,channelId:c.id,signalId:packet.signalId||makeId()};seenVideoSignals.add(c.id+'|'+out.signalId);broadcast(c.id,out);}
 function ensureVideoTile(v,id,name,local){
   let tile=v.tiles.get(id);
   if(!tile){
@@ -417,11 +418,12 @@ function ensureVideoTile(v,id,name,local){
   return tile;
 }
 function renderVideoPanel(){
-  const c=findConversation(activeId),v=c?getVideoState(c.id):null;
+  const c=findConversation(activeId);let v=c?getVideoState(c.id):null;
+  if(c&&c.channelKind==='video'&&!v){v=makeVideoState(c,'video-'+c.id);videoByConversation.set(c.id,v);}
   if(!c||!v){$('videoPanel').classList.add('hidden');renderVideoDock();return;}
   const people=Object.values(v.participants||{});
   const streamers=people.filter(person=>person.id!==state.userId&&!person.watchOnly);
-  const visible=v.joined||streamers.length>0;
+  const visible=v.joined||streamers.length>0||c.channelKind==='video';
   $('videoPanel').classList.toggle('hidden',!visible);
   $('videoTitle').textContent=c.name+' · Video';
   $('videoStatus').textContent=v.joined?(v.watchOnly?'Watching live video · your camera and microphone are off':'You are live · '+streamers.length+' other '+(streamers.length===1?'person':'people')):streamers.length?(streamers.length+' '+(streamers.length===1?'person is':'people are')+' streaming · choose Watch stream'):'No one is streaming right now';
