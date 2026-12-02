@@ -1,46 +1,46 @@
 # Orbit — P2P Messenger
 
-A browser-based peer-to-peer messenger with direct messages, group chats, audio-only voice rooms, local history, backup/restore, and GitHub-backed update notifications.
+A no-install, browser-based peer-to-peer messenger with direct messages, group chats, audio rooms, video calls, local history, backup/restore, and GitHub-backed ZIP updates.
 
-## Use
+## Run Orbit
 
-Extract the ZIP and keep `index.html`, `styles.css`, and `app.js` together. Open `index.html` in a recent browser. The app checks the public GitHub manifest at startup and every six hours while online.
+1. Download the repository ZIP from the **Code → Download ZIP** button, or use the updater inside Orbit.
+2. Extract the ZIP to a folder.
+3. Keep `index.html`, `styles.css`, and `app.js` together.
+4. Open `index.html` in a recent browser.
 
-## Voice chat
+Orbit is designed to run without Python or a separate installer on Chromebook, macOS, Windows, and Linux. Camera and microphone access still depend on browser permissions and secure-context rules. Some browsers allow camera/mic access from local files; others may require serving the folder from localhost or HTTPS.
+
+## Text chat and connections
+
+Create a direct message or group, then share an invite code. Text messages are relayed through the existing peer-to-peer WebRTC data-channel mesh. Orbit uses public STUN servers by default. A TURN server can be configured in connection settings when direct peer connections fail on a restrictive network.
+
+## Voice rooms
 
 Open a conversation and select **Voice**. The browser asks for microphone permission. Participants can join the same voice room, mute their microphones, deafen playback, and leave voice independently of text chat.
 
-Voice uses WebRTC audio peer connections negotiated over the conversation's existing data-channel network. Audio is peer-to-peer mesh, so every participant needs a working connection to the other active voice participants. Larger rooms use more device/network resources. Microphone access depends on browser support, permission, and secure-context rules.
+Voice audio is peer-to-peer mesh. Each participant connects directly to other active voice participants, so larger rooms use more device and network resources.
 
-## Update checker
+## Video calls
 
-Configured for:
+Open a conversation and select **Video**. Allow camera and microphone access. Participants can mute their microphone, turn their camera off, and leave the video room without leaving text chat.
 
-- Repository: `adagor320/p2p-messenger`
-- Branch: `main`
-- Manifest: `version.json`
-- App file: `index.html` (with `styles.css` and `app.js` beside it)
+Video and audio media are sent directly between participants using WebRTC peer connections negotiated over the conversation's existing data-channel network. Group video uses a peer-to-peer mesh, not a media server, so bandwidth and CPU use grow with the number of participants. Orbit does not record or store call media.
 
-The repository is public so the app can fetch raw files without a GitHub login or token. Do not store secrets, chat backups, TURN credentials, or invite codes here.
+For best results, use a recent Chrome, Edge, Firefox, or Safari browser with camera/microphone permission. If a local `file://` launch blocks media devices, use the browser's supported secure context (for example, localhost or HTTPS).
 
-When a newer version is available, Orbit shows an update notification. Choose **Download update** to download the new HTML file. Replace your previous local copy manually; a browser-only HTML file cannot silently overwrite itself.
+## Updates
 
-## Publish an update
+The app checks [version.json](version.json) at startup and periodically while online. When a newer version is available, choose **Download ZIP update**. The browser opens the GitHub ZIP package because a local browser app cannot overwrite its own files.
 
-1. Edit `index.html` and increment `APP_VERSION` near the start of its script.
-2. Update `version.json` with the same version and release notes.
-3. Commit both files to `main`.
+Extract the new ZIP into a new folder. Keep `index.html`, `styles.css`, and `app.js` together, then open the new `index.html`. Your chat history remains in browser storage, but export a backup before changing devices or clearing browser data.
 
-Existing copies will detect the version change at their next check.
+Configured repository: [adagor320/p2p-messenger](https://github.com/adagor320/p2p-messenger), branch `main`.
 
 ## Data and privacy
 
 - Conversations are saved in the browser using localStorage with an IndexedDB recovery copy.
 - Export a JSON backup before clearing browser data or moving to another browser/device.
 - Chat history remains local; it is not synchronized or backed up to this repository.
-- Voice audio is not stored by Orbit; it is streamed to connected participants while in a voice room.
-- Never commit private conversations or account credentials.
-
-## Current version
-
-See [version.json](version.json).
+- Voice and video media are streamed to connected participants and are not recorded by Orbit.
+- Never commit private conversations, invite codes, TURN credentials, or account credentials.
