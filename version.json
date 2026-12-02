@@ -1,6 +1,6 @@
 {
-  "version": "2.3.1",
+  "version": "2.3.2",
   "file": "Orbit-legacy.html",
   "packageUrl": "https://github.com/adagor320/p2p-messenger/archive/refs/heads/main.zip",
-  "releaseNotes": "Fixes remote video visibility in browsers that block autoplay with sound. Remote video now starts muted, and tapping a participant tile toggles their audio. Both participants should update to 2.3.1."
+  "releaseNotes": "Refresh voice/video panels with compact Fluxer-inspired controls. Add a clear Leave voice chat action. Stop showing video now releases the camera and detaches the outgoing video track while keeping call audio active; show video reacquires the camera."
 }
