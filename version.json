@@ -1,6 +1,6 @@
 {
-  "version": "2.5.0",
+  "version": "2.6.0",
   "file": "Orbit-legacy.html",
   "packageUrl": "https://github.com/adagor320/p2p-messenger/archive/refs/heads/main.zip",
-  "releaseNotes": "Add Fluxer-style server spaces with separate text, voice, and video channels. Create servers and channels, share server invites with the channel directory, and route channel messages and media signaling over a shared peer-to-peer server connection. Persist server layouts in local history and backups."
+  "releaseNotes": "Add desktop notifications and @mentions, chunked file attachments with IndexedDB/localStorage fallbacks, screen sharing in video rooms, appearance and notification settings, server owner/admin/moderator roles, kick/ban controls, and reusable server join codes that request a fresh peer connection from the owner. Server metadata can be pulled from the creator's device; chats and media remain peer-to-peer."
 }
