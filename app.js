@@ -9,7 +9,7 @@ const ID_KEY = 'orbit-p2p-user-id';
 const NTFY = 'https://ntfy.sh/';
 const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 // Auto-updates are read from this public GitHub repository. Bump version.json with each release.
-const APP_VERSION = '2.6.1';
+const APP_VERSION = '2.6.2';
 const UPDATE_OWNER = 'adagor320';
 const UPDATE_REPO = 'p2p-messenger';
 const UPDATE_BRANCH = 'main';
@@ -324,6 +324,32 @@ function renderAll(){updateIdentity();renderSidebar();if(activeId&&findConversat
 function addSystemMessage(c,text){const msg={id:makeId(),senderId:'',name:'System',text,ts:Date.now(),system:true};c.messages.push(msg);c.updatedAt=Date.now();if(c.messages.length>1500)c.messages=c.messages.slice(-1500);saveState();if(activeId===c.id)renderMessages();renderSidebar();}
 function deleteMessage(c,messageId,remoteIssuer){if(!c)return;const message=c.messages.find(item=>item.id===messageId);if(!message)return;const server=c.serverId?findServer(c.serverId):null;const issuer=remoteIssuer||state.userId;if(message.senderId!==state.userId&&message.senderId!==issuer&&!(server&&canModerateServer(server,issuer)))return;c.messages=c.messages.filter(item=>item.id!==messageId);saveState();if(activeId===c.id)renderMessages();renderSidebar();}
 function downloadAttachment(meta){getAttachmentBlob(meta.id).then(blob=>{if(!blob){showToast('This attachment is not stored on this device yet. Ask the sender to come online.');return;}const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=meta.name||'attachment';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);}).catch(error=>showToast(error.message||'Could not download attachment'));}
+function refreshFullscreenChatPanels(){
+  const c=findConversation(activeId);
+  document.querySelectorAll('.video-fullscreen-chat').forEach(panel=>{
+    const log=panel.querySelector('.video-fullscreen-chat-log');if(!log)return;
+    const nearBottom=log.scrollHeight-log.scrollTop-log.clientHeight<90;
+    log.textContent='';
+    if(!c)return;
+    const messages=c.messages.slice(-120);let lastDate='';
+    messages.forEach(message=>{
+      const date=new Date(message.ts||Date.now()),dateKey=date.toDateString();
+      if(dateKey!==lastDate){const divider=document.createElement('div');divider.className='video-fullscreen-chat-date';divider.textContent=date.toLocaleDateString([],{month:'short',day:'numeric',year:date.getFullYear()!==new Date().getFullYear()?'numeric':undefined});log.appendChild(divider);lastDate=dateKey;}
+      if(message.system){const system=document.createElement('div');system.className='video-fullscreen-chat-system';system.textContent=message.text;log.appendChild(system);return;}
+      const row=document.createElement('article');row.className='video-fullscreen-chat-message'+(isMentionForMe(message.text)?' mention-message':'');
+      const meta=document.createElement('div');meta.className='video-fullscreen-chat-meta';
+      const who=document.createElement('strong');who.textContent=message.senderId===state.userId?'You':message.name;
+      const time=document.createElement('time');time.textContent=date.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});meta.append(who,time);
+      const text=document.createElement('div');text.className='video-fullscreen-chat-text';text.textContent=message.text||'';
+      row.append(meta,text);
+      (message.attachments||[]).forEach(file=>{const link=document.createElement('button');link.type='button';link.className='video-fullscreen-chat-attachment';link.textContent='📎 '+file.name+' · '+(file.size<1024*1024?Math.max(1,Math.round(file.size/1024))+' KB':(file.size/1024/1024).toFixed(1)+' MB');link.onclick=()=>downloadAttachment(file);row.appendChild(link);});
+      log.appendChild(row);
+    });
+    if(nearBottom||messages.length<4)log.scrollTop=log.scrollHeight;
+    const input=panel.querySelector('textarea');if(input)input.placeholder='Message '+c.name+'…';
+    const title=panel.querySelector('.video-fullscreen-chat-title');if(title)title.textContent='CHAT · '+c.name;
+  });
+}
 function renderMessages(){
   const c=findConversation(activeId);if(!c)return;const log=$('log');const wasNearBottom=log.scrollHeight-log.scrollTop-log.clientHeight<100;log.textContent='';let lastDate='';
   c.messages.forEach(m=>{
@@ -340,6 +366,7 @@ function renderMessages(){
     row.append(avatar,body);log.appendChild(row);
   });
   if(wasNearBottom||c.messages.length<4)log.scrollTop=log.scrollHeight;
+  refreshFullscreenChatPanels();
 }
 function renderMembers(){
   const c=findConversation(activeId),list=$('membersList');list.textContent='';if(!c){$('memberCount').textContent='0';return;}
@@ -571,10 +598,29 @@ async function toggleVideoTileFullscreen(tile,video){
   if(tile.classList.contains('fullscreen-fallback')){tile.classList.remove('fullscreen-fallback');document.body.classList.remove('video-fullscreen-fallback');updateVideoFullscreenButtons();return;}
   if(document.fullscreenElement===tile){try{await document.exitFullscreen();}catch(error){console.warn('Could not exit fullscreen',error);}return;}
   if(tile.requestFullscreen){try{await tile.requestFullscreen();return;}catch(error){console.warn('Native fullscreen unavailable; using visual fullscreen fallback',error);}}
-  if(video&&typeof video.webkitEnterFullscreen==='function'){try{video.webkitEnterFullscreen();return;}catch(error){console.warn('Native video fullscreen unavailable',error);}}
   tile.classList.add('fullscreen-fallback');document.body.classList.add('video-fullscreen-fallback');updateVideoFullscreenButtons();
 }
 function exitFallbackVideoFullscreen(){const tile=document.querySelector('.video-tile.fullscreen-fallback');if(!tile)return;tile.classList.remove('fullscreen-fallback');document.body.classList.remove('video-fullscreen-fallback');updateVideoFullscreenButtons();}
+function buildFullscreenChatPanel(tile){
+  if(tile.querySelector('.video-fullscreen-chat'))return;
+  tile.classList.add('fullscreen-chat-enabled');
+  const panel=document.createElement('aside');panel.className='video-fullscreen-chat';panel.setAttribute('aria-label','Fullscreen chat');
+  panel.addEventListener('click',event=>event.stopPropagation());
+  const head=document.createElement('div');head.className='video-fullscreen-chat-head';
+  const title=document.createElement('strong');title.className='video-fullscreen-chat-title';title.textContent='CHAT';
+  const toggle=document.createElement('button');toggle.type='button';toggle.className='video-fullscreen-chat-toggle';toggle.textContent='›';toggle.title='Collapse chat';toggle.setAttribute('aria-label','Collapse chat');toggle.setAttribute('aria-expanded','true');
+  toggle.onclick=event=>{event.preventDefault();event.stopPropagation();const collapsed=panel.classList.toggle('collapsed');tile.classList.toggle('fullscreen-chat-collapsed',collapsed);toggle.textContent=collapsed?'‹':'›';toggle.title=collapsed?'Expand chat':'Collapse chat';toggle.setAttribute('aria-label',toggle.title);toggle.setAttribute('aria-expanded',String(!collapsed));};
+  head.append(title,toggle);
+  const log=document.createElement('div');log.className='video-fullscreen-chat-log';log.setAttribute('aria-live','polite');
+  const form=document.createElement('form');form.className='video-fullscreen-chat-form';
+  const input=document.createElement('textarea');input.rows=1;input.maxLength=4000;input.placeholder='Message this conversation…';input.setAttribute('aria-label','Send a chat message');
+  const send=document.createElement('button');send.type='submit';send.textContent='➤';send.title='Send message';send.setAttribute('aria-label','Send message');
+  form.append(input,send);
+  const hint=document.createElement('div');hint.className='video-fullscreen-chat-hint';hint.textContent='Enter to send · Shift + Enter for a new line';
+  form.addEventListener('submit',event=>{event.preventDefault();try{sendMessage(input.value);input.value='';input.focus();}catch(error){showToast(error.message||'Could not send message.');}});
+  input.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();form.requestSubmit();}});
+  panel.append(head,log,form,hint);tile.appendChild(panel);
+}
 function ensureVideoTile(v,id,name,local){
   let tile=v.tiles.get(id);
   if(!tile){
@@ -583,7 +629,7 @@ function ensureVideoTile(v,id,name,local){
     const placeholder=document.createElement('div');placeholder.className='video-placeholder';placeholder.textContent=initials(name);
     const label=document.createElement('div');label.className='video-name';
     const fullscreen=document.createElement('button');fullscreen.type='button';fullscreen.className='video-fullscreen-btn';fullscreen.textContent='⛶';fullscreen.title='View video fullscreen';fullscreen.setAttribute('aria-label','View video fullscreen');fullscreen.onclick=event=>{event.stopPropagation();toggleVideoTileFullscreen(tile,video);};
-    tile.append(video,placeholder,label,fullscreen);v.tiles.set(id,tile);
+    tile.append(video,placeholder,label,fullscreen);buildFullscreenChatPanel(tile);v.tiles.set(id,tile);
   }
   const label=tile.querySelector('.video-name');if(label)label.textContent=local?'You':(name||'Guest');
   const video=tile.querySelector('video');
@@ -609,7 +655,7 @@ function renderVideoPanel(){
   const grid=$('videoGrid');grid.textContent='';
   if(v.joined&&!v.watchOnly)grid.appendChild(ensureVideoTile(v,state.userId,getName(),true));
   streamers.sort((a,b)=>a.name.localeCompare(b.name)).forEach(person=>grid.appendChild(ensureVideoTile(v,person.id,person.name,false)));
-  renderVideoDock();
+  refreshFullscreenChatPanels();renderVideoDock();
 }
 function setVideoStatus(message){$('videoStatus').textContent=message;}
 function applyVideoMediaState(v){
