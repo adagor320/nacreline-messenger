@@ -1,6 +1,6 @@
 {
-  "version": "2.4.0",
+  "version": "2.4.1",
   "file": "Orbit-legacy.html",
   "packageUrl": "https://github.com/adagor320/p2p-messenger/archive/refs/heads/main.zip",
-  "releaseNotes": "Add automatic peer reconnection and presence over a lightweight signaling relay. Move voice/video actions into a persistent lower-left Fluxer-inspired dock with compact active-call controls. Call media remains peer-to-peer."
+  "releaseNotes": "Separate Go live from Watch stream. Watching is receive-only and does not request camera or microphone permission. Add receive-only WebRTC negotiation for viewers and separate Stop watching controls."
 }
