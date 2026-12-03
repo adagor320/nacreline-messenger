@@ -39,7 +39,7 @@ Settings include dark, light and system themes, an accent color, compact or comf
 
 ## Device profile codes
 
-Each browser profile gets a stable, readable device code. Its first letter identifies the browser family (for example, **C** for Chrome or **F** for Firefox); the second is **P** for a personal profile or **M** for an organization-managed profile. The code appears in your profile settings and beside your name in conversation member lists. It is generated once and stored in that browser's local storage.
+Each browser profile gets a stable, readable device code. Its first letter identifies the browser family (for example, **C** for Chrome, **E** for Edge, **F** for Firefox, **S** for Safari, **O** for Opera, **A** for Samsung Internet, and **B** for other browsers); the second is **P** for a personal profile or **M** for an organization-managed profile. The code appears in your profile settings and beside your name in conversation member lists. It is generated once and stored in that browser's local storage.
 
 For privacy and browser-security reasons, a website cannot read the account signed in to Chrome, Safari, or another browser, and it cannot reliably detect whether an account is organization-managed. Choose the managed marker yourself in **Your profile & data**. The code is local to that browser profile: it is not a hardware serial number, does not prove account ownership, and changes if site data is cleared or you use a different browser profile. Nacreline keeps its existing internal member IDs and random connection/message identifiers so saved conversations, server roles, and peer-to-peer routing continue to work.
 
