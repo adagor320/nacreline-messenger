@@ -37,6 +37,12 @@ Attach up to four files to a message. The current limit is **5 MB per file** and
 
 Settings include dark, light and system themes, an accent color, compact or comfortable message spacing, larger message text, desktop notifications, mention-only alerts and notification sound. Conversations and server metadata are saved in localStorage with an IndexedDB recovery copy. When IndexedDB is available, attachment blobs use a separate object store; small files can fall back to localStorage if it is not.
 
+## Device profile codes
+
+Each browser profile gets a stable, readable device code. Its first letter identifies the browser family (for example, **C** for Chrome or **F** for Firefox); the second is **P** for a personal profile or **M** for an organization-managed profile. The code appears in your profile settings and beside your name in conversation member lists. It is generated once and stored in that browser's local storage.
+
+For privacy and browser-security reasons, a website cannot read the account signed in to Chrome, Safari, or another browser, and it cannot reliably detect whether an account is organization-managed. Choose the managed marker yourself in **Your profile & data**. The code is local to that browser profile: it is not a hardware serial number, does not prove account ownership, and changes if site data is cleared or you use a different browser profile. Nacreline keeps its existing internal member IDs and random connection/message identifiers so saved conversations, server roles, and peer-to-peer routing continue to work.
+
 ## Voice rooms
 
 Open a conversation and select **Voice**. The browser asks for microphone permission. Participants can join the same voice room, mute their microphones, deafen playback, and use **Leave voice chat** to leave voice independently of text chat.
