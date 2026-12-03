@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#1e1f22">
 <title>Nacreline — P2P Chat</title>
-<link rel="stylesheet" href="nacreline.css?v=2.8.1">
+<link rel="stylesheet" href="nacreline.css?v=2.8.2">
 
 </head>
 <body>
@@ -176,11 +176,17 @@
   <div class="modal">
     <div class="modal-head"><div><h2 id="settingsTitle">Your profile & data</h2><p>Change how you appear and manage this browser's saved history.</p></div><button class="close-btn" data-close="settingsModal" aria-label="Close">×</button></div>
     <div class="field"><label for="profileName">Display name</label><input id="profileName" maxlength="20" placeholder="Your name"></div>
+    <div class="field">
+      <label>Device profile code</label>
+      <div class="modal-actions"><div class="code-box device-code-value" id="deviceCodeValue">Generating code…</div><button class="secondary-btn" id="copyDeviceCodeBtn" type="button">Copy code</button></div>
+      <div class="settings-grid"><div><label for="deviceManagedSelect">Account management marker</label><select id="deviceManagedSelect"><option value="personal">Personal / unmanaged</option><option value="managed">Managed by an organization</option></select></div></div>
+      <p class="muted-copy device-code-hint">The first letter identifies the browser (C Chrome, E Edge, F Firefox, S Safari, O Opera). The second letter is P for personal or M for managed. The seed is stored in this browser profile. Websites cannot read which browser account is signed in or automatically verify organization management, so choose the marker yourself. Clearing browser data or changing browser profiles generates a new code.</p>
+    </div>
     <div class="modal-actions"><button class="primary-btn" id="saveProfileBtn">Save name</button><button class="secondary-btn" id="settingsExportBtn">Export backup</button><button class="secondary-btn" id="settingsImportBtn">Import backup</button><input id="backupFile" type="file" accept="application/json,.json" class="hidden"></div>
     <div class="hr"></div>
     <div class="field">
       <label>App updates</label>
-      <p class="muted-copy" id="settingsVersion">Nacreline version 2.8.1 · update checks are automatic when online.</p>
+      <p class="muted-copy" id="settingsVersion">Nacreline version 2.8.2 · update checks are automatic when online.</p>
       <div class="modal-actions"><button class="secondary-btn" id="settingsCheckUpdateBtn">Check for updates</button></div>
     </div>
     <div class="hr"></div>
@@ -197,7 +203,7 @@
 <div class="modal-backdrop" id="updateModal" role="dialog" aria-modal="true" aria-labelledby="updateTitle">
   <div class="modal">
     <div class="modal-head"><div><h2 id="updateTitle">App updates</h2><p>Nacreline checks the GitHub release manifest and lets you choose when to download an update.</p></div><button class="close-btn" data-close="updateModal" aria-label="Close">×</button></div>
-    <div class="field"><label>Installed version</label><div class="code-box" id="installedVersion">2.8.1</div></div>
+    <div class="field"><label>Installed version</label><div class="code-box" id="installedVersion">2.8.2</div></div>
     <div class="field"><label>Update status</label><div class="modal-status" id="updateStatus" aria-live="polite">Not checked yet.</div></div>
     <div class="field hidden" id="updateNotesWrap"><label>What's new</label><p class="muted-copy" id="updateNotes"></p></div>
     <div class="small-warning">Updates download the complete Nacreline ZIP package. Extract it into a new folder and keep index.html, nacreline.css, and nacreline.js together. Your chat data is stored separately in browser storage; export a backup before changing app folders for extra safety.</div>
@@ -206,7 +212,7 @@
 </div>
 <div class="toast" id="toast" role="status"></div>
 
-<script src="nacreline.js?v=2.8.1"></script>
+<script src="nacreline.js?v=2.8.2"></script>
 
 </body>
 </html>
