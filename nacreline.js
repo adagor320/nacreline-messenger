@@ -6,10 +6,12 @@ const STORAGE_KEY = 'orbit-p2p-state-v3';
 const TURN_KEY = 'p2p-turn';
 const NAME_KEY = 'p2p-name';
 const ID_KEY = 'orbit-p2p-user-id';
+const DEVICE_SEED_KEY = 'nacreline-device-code-seed';
+const DEVICE_MANAGED_KEY = 'nacreline-device-managed';
 const NTFY = 'https://ntfy.sh/';
 const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 // Auto-updates are read from this public GitHub repository. Bump version.json with each release.
-const APP_VERSION = '2.8.1';
+const APP_VERSION = '2.8.2';
 const UPDATE_OWNER = 'adagor320';
 const UPDATE_REPO = 'nacreline-messenger';
 const UPDATE_BRANCH = 'main';
@@ -59,6 +61,69 @@ function makeId(){
   if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
   return 'xxxxxxxxxxxx4xxxyxxxxxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return (c==='x'?r:(r&3|8)).toString(16)});
 }
+let memoryDeviceSeed = '';
+let memoryManagedStatus = 'personal';
+function browserCodePrefix(){
+  const ua=String(navigator.userAgent||'');
+  if(/SamsungBrowser\//i.test(ua))return 'A';
+  if(/Edg(?:e|A|iOS)?\//i.test(ua))return 'E';
+  if(/OPR\//i.test(ua)||/Opera/i.test(ua))return 'O';
+  if(/FxiOS\//i.test(ua)||/Firefox\//i.test(ua))return 'F';
+  if(/CriOS\//i.test(ua)||/Chrome\//i.test(ua))return 'C';
+  if(/Safari\//i.test(ua))return 'S';
+  return 'B';
+}
+function getDeviceSeed(){
+  try{
+    const saved=String(localStorage.getItem(DEVICE_SEED_KEY)||'').toUpperCase();
+    if(/^[A-Z2-9]{12}$/.test(saved))return saved;
+  }catch(e){}
+  let seed='';
+  try{
+    if(window.crypto&&window.crypto.getRandomValues){
+      const bytes=new Uint8Array(12);window.crypto.getRandomValues(bytes);
+      seed=Array.from(bytes,value=>ALPHA[value%ALPHA.length]).join('');
+    }
+  }catch(e){}
+  if(!seed)seed=makeId().replace(/-/g,'').toUpperCase().slice(0,12).replace(/0/g,'2').replace(/1/g,'3');
+  try{localStorage.setItem(DEVICE_SEED_KEY,seed);}catch(e){memoryDeviceSeed=seed;}
+  return seed;
+}
+function getDeviceManagedStatus(){
+  try{return localStorage.getItem(DEVICE_MANAGED_KEY)==='managed'?'managed':'personal';}
+  catch(e){return memoryManagedStatus==='managed'?'managed':'personal';}
+}
+function getDeviceProfileCode(){
+  const marker=getDeviceManagedStatus()==='managed'?'M':'P',seed=getDeviceSeed();
+  return browserCodePrefix()+marker+'-'+seed.slice(0,4)+'-'+seed.slice(4,8)+'-'+seed.slice(8,12);
+}
+function normalizeDeviceProfileCode(value){
+  const code=String(value||'').trim().toUpperCase();
+  return /^[A-Z]{2}-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code)?code:'';
+}
+function updateLocalDeviceCodes(){
+  const code=getDeviceProfileCode();
+  (state.conversations||[]).forEach(c=>{
+    const own=c.members&&c.members[state.userId];
+    if(own){own.deviceCode=code;own.name=getName();}
+    const packet={kind:'member-profile',peerId:state.userId,name:getName(),deviceCode:code};
+    getOpenPeers(c.id).forEach(peer=>sendPacket(peer,packet));
+  });
+  const display=$('deviceCodeValue');if(display)display.textContent=code;
+  if(typeof saveState==='function')saveState();
+  if(activeId&&typeof renderMembers==='function')renderMembers();
+}
+function loadDeviceIdentityFields(){
+  const display=$('deviceCodeValue'),selector=$('deviceManagedSelect');
+  if(display)display.textContent=getDeviceProfileCode();
+  if(selector)selector.value=getDeviceManagedStatus();
+}
+function setDeviceManagedStatus(value){
+  memoryManagedStatus=value==='managed'?'managed':'personal';
+  try{localStorage.setItem(DEVICE_MANAGED_KEY,memoryManagedStatus);}catch(e){showToast('This browser blocked local storage; the marker may not persist after closing the tab.');}
+  updateLocalDeviceCodes();loadDeviceIdentityFields();
+  showToast(memoryManagedStatus==='managed'?'Managed profile code updated':'Personal profile code updated');
+}
 function initials(name){return (String(name||'?').trim().split(/\s+/).slice(0,2).map(x=>x[0]||'').join('')||'?').toUpperCase();}
 function escName(v,max){return String(v||'').trim().slice(0,max||48);}
 function showToast(message){const t=$('toast');if(!t)return;t.textContent=message;t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),2600);}
@@ -98,8 +163,8 @@ function normalizeConversation(c){
   const type=c.type==='group'?'group':'dm';
   const members=(c.members&&typeof c.members==='object')?c.members:{};
   const safeMembers={};
-  Object.keys(members).slice(0,100).forEach(k=>{const m=members[k]||{};safeMembers[String(k)]={id:String(k),name:escName(m.name,32)||'Guest',online:false,joinedAt:Number(m.joinedAt)||Date.now()};});
-  if(!safeMembers[state.userId])safeMembers[state.userId]={id:state.userId,name:getName(),online:true,joinedAt:Number(c.createdAt)||Date.now()};
+  Object.keys(members).slice(0,100).forEach(k=>{const m=members[k]||{};safeMembers[String(k)]={id:String(k),name:escName(m.name,32)||'Guest',deviceCode:normalizeDeviceProfileCode(m.deviceCode),online:false,joinedAt:Number(m.joinedAt)||Date.now()};});
+  if(!safeMembers[state.userId])safeMembers[state.userId]={id:state.userId,name:getName(),deviceCode:getDeviceProfileCode(),online:true,joinedAt:Number(c.createdAt)||Date.now()};
   const messages=Array.isArray(c.messages)?c.messages.slice(-1500).map(m=>({
     id:String(m.id||makeId()),senderId:String(m.senderId||''),name:escName(m.name,32)||'Guest',text:String(m.text||'').slice(0,4000),ts:Number(m.ts)||Date.now(),system:!!m.system,
     attachments:Array.isArray(m.attachments)?m.attachments.slice(0,4).map(a=>({id:String(a.id||''),name:escName(a.name,120)||'attachment',type:String(a.type||'application/octet-stream').slice(0,120),size:Math.max(0,Number(a.size)||0)})).filter(a=>a.id):[]
@@ -294,6 +359,7 @@ async function hydrateFromDatabase(){
     state={version:5,userId:String(backup.userId||state.userId),name:escName(backup.name,20)||'Guest',servers:Array.isArray(backup.servers)?backup.servers.map(normalizeServerRecord).filter(Boolean):[],conversations:[],settings:normalizeSettings(backup.settings),updatedAt:Number(backup.updatedAt)||Date.now()};
     state.conversations=backup.conversations.map(normalizeConversation).filter(Boolean);
     state.conversations.forEach(c=>Object.values(c.members).forEach(m=>m.online=m.id===state.userId));
+    updateLocalDeviceCodes();
     renderAll();
   }
 }
@@ -337,7 +403,7 @@ function upsertServerManifest(raw){
     let c=findConversation(channel.id);
     if(!c){
       c={id:channel.id,type:'group',name:channel.name,createdAt:channel.createdAt,updatedAt:Date.now(),serverId:server.id,channelKind:channel.kind,members:{},messages:[]};
-      c.members[state.userId]={id:state.userId,name:getName(),online:true,joinedAt:Date.now()};
+      c.members[state.userId]={id:state.userId,name:getName(),deviceCode:getDeviceProfileCode(),online:true,joinedAt:Date.now()};
       state.conversations.push(c);
     }else{
       c.type='group';c.name=channel.name;c.serverId=server.id;c.channelKind=channel.kind;
@@ -358,7 +424,7 @@ function createServerChannel(server,name,kind,announce){
   const channel={id:makeId(),name:channelName,kind:['text','voice','video'].includes(kind)?kind:'text',createdAt:Date.now()};
   server.channels.push(channel);
   const c={id:channel.id,type:'group',name:channel.name,createdAt:channel.createdAt,updatedAt:Date.now(),serverId:server.id,channelKind:channel.kind,members:{},messages:[],deletedMessages:[],deletedAttachments:[]};
-  c.members[state.userId]={id:state.userId,name:getName(),online:true,joinedAt:Date.now()};
+  c.members[state.userId]={id:state.userId,name:getName(),deviceCode:getDeviceProfileCode(),online:true,joinedAt:Date.now()};
   state.conversations.push(c);if(!server.transportId)server.transportId=c.id;
   saveState();
   if(announce)broadcast(server.transportId,{kind:'server-manifest',server:getServerManifest(server),issuerId:state.userId,routeId:makeId()});
@@ -556,7 +622,7 @@ function renderMembers(){
       const n=document.createElement('div');n.className='member-name';n.textContent=m.id===state.userId?getName()+' (you)':m.name;
       const role=server?roleOf(server,m.id):'',muted=server&&isServerMuted(server,m.id),tempBanned=server&&isServerTempBanned(server,m.id),permanentBanned=!!(server&&(server.banned||[]).includes(m.id));
       const st=document.createElement('div');st.className='member-state';
-      st.textContent=(m.id===state.userId?'This device':m.online?'Connected':'Offline')+(role?' · '+role:'')+(muted?' · muted until '+moderationUntilLabel(server.mutedMembers[m.id].until):'')+(tempBanned?' · temp banned until '+moderationUntilLabel(server.tempBans[m.id].until):'')+(permanentBanned?' · permanently banned':'');
+      st.textContent=(m.id===state.userId?'This device':m.online?'Connected':'Offline')+(m.deviceCode?' · '+m.deviceCode:'')+(role?' · '+role:'')+(muted?' · muted until '+moderationUntilLabel(server.mutedMembers[m.id].until):'')+(tempBanned?' · temp banned until '+moderationUntilLabel(server.tempBans[m.id].until):'')+(permanentBanned?' · permanently banned':'');
       names.append(n,st);row.append(av,names);
       if(server&&server.ownerId===state.userId&&m.id!==server.ownerId){
         const select=document.createElement('select');select.className='member-role-select';['admin','moderator','member'].forEach(value=>{const option=document.createElement('option');option.value=value;option.textContent=value;option.selected=role===value;select.appendChild(option);});
@@ -590,10 +656,13 @@ function updateConnectionStatus(){const c=findConversation(activeId);if(!c){setS
 function createConversation(type,name){
   activeServerId=null;
   const c={id:makeId(),type:type==='group'?'group':'dm',name:escName(name,48)||(type==='group'?'New group':'New DM'),createdAt:Date.now(),updatedAt:Date.now(),serverId:'',channelKind:'text',members:{},messages:[],deletedMessages:[],deletedAttachments:[]};
-  c.members[state.userId]={id:state.userId,name:getName(),online:true,joinedAt:Date.now()};state.conversations.push(c);saveState();openConversation(c.id);return c;
+  c.members[state.userId]={id:state.userId,name:getName(),deviceCode:getDeviceProfileCode(),online:true,joinedAt:Date.now()};state.conversations.push(c);saveState();openConversation(c.id);return c;
 }
-function addMember(c,id,name,online){
-  if(!c||!id)return false;const existed=!!c.members[id];c.members[id]={id:String(id),name:escName(name,32)||'Guest',online:!!online,joinedAt:existed?c.members[id].joinedAt:Date.now()};if(id===state.userId)c.members[id].name=getName();return !existed;
+function addMember(c,id,name,online,deviceCode){
+  if(!c||!id)return false;const existed=!!c.members[id],previous=c.members[id]||{};
+  c.members[id]={id:String(id),name:escName(name,32)||'Guest',deviceCode:normalizeDeviceProfileCode(deviceCode)||previous.deviceCode||'',online:!!online,joinedAt:existed?previous.joinedAt:Date.now()};
+  if(id===state.userId){c.members[id].name=getName();c.members[id].deviceCode=getDeviceProfileCode();}
+  return !existed;
 }
 function promoteToGroup(c){
   if(c.type!=='dm')return;
@@ -1349,6 +1418,13 @@ function handlePacket(c,peer,packet){
     if(server&&Array.isArray(packet.participants))packet={...packet,participants:packet.participants.filter(person=>person&& !isServerBanned(server,String(person.id||''))&&!isServerMuted(server,String(person.id||'')))};
     handleVoicePacket(c,peer,packet);return;
   }
+  if(packet.kind==='member-profile'){
+    const id=String(packet.peerId||'');if(!id||id===state.userId||peer.remoteId!==id)return;
+    const member=c.members[id];if(!member)return;
+    member.name=escName(packet.name,32)||member.name||'Guest';
+    const code=normalizeDeviceProfileCode(packet.deviceCode);if(code)member.deviceCode=code;
+    saveState();if(activeId===c.id)renderMembers();return;
+  }
   if(packet.kind==='hello'){
     const id=String(packet.peerId||'');if(!id||id===state.userId)return;
     const ownServer=c.serverId?findServer(c.serverId):null;
@@ -1360,11 +1436,11 @@ function handlePacket(c,peer,packet){
     const peerServer=c.serverId?findServer(c.serverId):null;
     if(peerServer&&isServerTempBanned(peerServer,id))return;
     const isDirect=packet.direct===true;
-    const isNew=addMember(c,id,packet.name||'Guest',true);if(c.serverId)addServerMember(c.serverId,id,packet.name||'Guest',true);presenceSeenAt.set(c.id+'|'+id,Date.now());
+    const isNew=addMember(c,id,packet.name||'Guest',true,packet.deviceCode);if(c.serverId)addServerMember(c.serverId,id,packet.name||'Guest',true);presenceSeenAt.set(c.id+'|'+id,Date.now());
     if(isDirect){peer.remoteId=id;peer.remoteName=escName(packet.name,32)||'Guest';}
     if(isNew)addSystemMessage(c,(escName(packet.name,32)||'Someone')+' joined the conversation.');else{saveState();if(activeId===c.id)renderMembers();}
     const routeId=String(packet.routeId||makeId());
-    if(!seenRoutes.has(c.id+'|'+routeId)){seenRoutes.add(c.id+'|'+routeId);broadcast(c.id,{kind:'hello',peerId:id,name:escName(packet.name,32)||'Guest',direct:false,routeId},peer);}
+    if(!seenRoutes.has(c.id+'|'+routeId)){seenRoutes.add(c.id+'|'+routeId);broadcast(c.id,{kind:'hello',peerId:id,name:escName(packet.name,32)||'Guest',deviceCode:normalizeDeviceProfileCode(packet.deviceCode),direct:false,routeId},peer);}
     updateConversationActivity(c);return;
   }
   if(packet.kind==='member-left'){
@@ -1407,7 +1483,7 @@ function wire(pc,dc,convId,remoteName){
   const peer={pc,dc,convId,remoteId:null,remoteName:remoteName||'Guest',closed:false};getPeers(convId).push(peer);
   dc.onopen=()=>{
     const current=findConversation(convId);if(!current)return;
-    sendPacket(peer,{kind:'hello',peerId:state.userId,name:getName(),direct:true,routeId:makeId()});
+    sendPacket(peer,{kind:'hello',peerId:state.userId,name:getName(),deviceCode:getDeviceProfileCode(),direct:true,routeId:makeId()});
     if(peer.reconnectKey)pendingReconnects.delete(peer.reconnectKey);
     publishSignal(current,{kind:'presence',online:true,peerId:state.userId,name:getName()});
     const myMember=current.members[state.userId];if(myMember){myMember.name=getName();myMember.online=true;}
@@ -1442,7 +1518,7 @@ async function makeInvite(c){
 }
 function ensureConversationFromInvite(signal){
   const meta=signal.conversation||{},inviter=signal.inviter||{};if(signal.server)upsertServerManifest(signal.server);const id=String(meta.id||makeId());let c=findConversation(id);
-  if(!c){const type=meta.type==='group'?'group':'dm';const name=type==='group'?(meta.name||'Group chat'):(inviter.name||'New DM');c={id,type,name:escName(name,48),createdAt:Number(meta.createdAt)||Date.now(),updatedAt:Date.now(),serverId:signal.server?String(signal.server.id||''):'',channelKind:'text',members:{},messages:[]};c.members[state.userId]={id:state.userId,name:getName(),online:true,joinedAt:Date.now()};state.conversations.push(c);}
+  if(!c){const type=meta.type==='group'?'group':'dm';const name=type==='group'?(meta.name||'Group chat'):(inviter.name||'New DM');c={id,type,name:escName(name,48),createdAt:Number(meta.createdAt)||Date.now(),updatedAt:Date.now(),serverId:signal.server?String(signal.server.id||''):'',channelKind:'text',members:{},messages:[]};c.members[state.userId]={id:state.userId,name:getName(),deviceCode:getDeviceProfileCode(),online:true,joinedAt:Date.now()};state.conversations.push(c);}
   else if(meta.type==='group'){c.type='group';if(meta.name)c.name=escName(meta.name,48);}
   if(inviter.id){addMember(c,String(inviter.id),inviter.name||'Guest',true);if(c.serverId)addServerMember(c.serverId,String(inviter.id),inviter.name||'Guest',true);}
   c.updatedAt=Date.now();if(c.serverId)activeServerId=c.serverId;saveState();return c;
@@ -1644,7 +1720,7 @@ $('joinShortBtn').onclick=async()=>{try{$('joinStatus').textContent='Looking up 
 $('joinStaticServerBtn').onclick=async()=>{try{$('joinStatus').textContent='Requesting a fresh connection from the server owner…';await joinStaticServerCode($('staticServerCodeInput').value);$('joinStatus').textContent='Join response sent. The owner must be online to finish the connection.';closeModal('joinModal');}catch(e){$('joinStatus').textContent=e.message||'Could not join with that code.';}};
 $('copyStaticServerCodeBtn').onclick=()=>copyText($('serverStaticCodeValue').textContent);
 $('saveTurnBtn').onclick=()=>{try{localStorage.setItem(TURN_KEY,JSON.stringify({urls:$('turnUrl').value,username:$('turnUser').value,credential:$('turnPass').value}));showToast('TURN settings saved');}catch(e){showToast('Could not save TURN settings');}};
-$('settingsBtn').onclick=()=>{updateIdentity();loadTurnFields();loadSettingsFields();$('settingsVersion').textContent=`Nacreline version ${APP_VERSION} · update checks are automatic when online.`;showModal('settingsModal');};
+$('settingsBtn').onclick=()=>{updateIdentity();loadDeviceIdentityFields();loadTurnFields();loadSettingsFields();$('settingsVersion').textContent=`Nacreline version ${APP_VERSION} · update checks are automatic when online.`;showModal('settingsModal');};
 $('applySettingsBtn').onclick=saveSettingsFields;$('enableNotificationsBtn').onclick=()=>requestNotificationPermission().then(loadSettingsFields);
 $('voiceBtn').onclick=()=>{const joined=findJoinedCall(voiceByConversation);if(joined){if(activeId!==joined.c.id)openConversation(joined.c.id);$('voicePanel').scrollIntoView({behavior:'smooth',block:'nearest'});return;}const c=findConversation(activeId);if(!c)return;joinVoice(c).catch(error=>{setVoiceStatus(error.message||'Could not join voice.');showToast(error.message||'Could not join voice.');});};
 $('videoBtn').onclick=()=>{const joined=findJoinedCall(videoByConversation);if(joined){if(joined.v.watchOnly){const c=joined.c;leaveVideo(c);if(activeId!==c.id)openConversation(c.id);joinVideo(c).catch(error=>{setVideoStatus(error.message||'Could not go live.');showToast(error.message||'Could not go live.');});}else{if(activeId!==joined.c.id)openConversation(joined.c.id);$('videoPanel').scrollIntoView({behavior:'smooth',block:'nearest'});}return;}const c=findConversation(activeId);if(!c)return;joinVideo(c).catch(error=>{setVideoStatus(error.message||'Could not start video.');showToast(error.message||'Could not start video.');});};
@@ -1654,8 +1730,9 @@ $('videoMuteBtn').onclick=toggleVideoMute;$('videoCameraBtn').onclick=()=>toggle
 $('voiceJoinBtn').onclick=()=>{const c=findConversation(activeId);joinVoice(c).catch(error=>{setVoiceStatus(error.message||'Could not join voice.');showToast(error.message||'Could not join voice.');});};
 $('voiceMuteBtn').onclick=toggleVoiceMute;$('voiceDeafenBtn').onclick=toggleVoiceDeafen;$('voiceLeaveBtn').onclick=()=>{const joined=findJoinedCall(voiceByConversation);if(joined)leaveVoice(joined.c);};
 $('checkUpdateBtn').onclick=()=>checkForUpdates(true);$('settingsCheckUpdateBtn').onclick=()=>checkForUpdates(true);$('checkAgainBtn').onclick=()=>checkForUpdates(true);$('downloadUpdateBtn').onclick=downloadAvailableUpdate;
-$('renameBtn').onclick=()=>{updateIdentity();loadSettingsFields();showModal('settingsModal');$('profileName').focus();};
-$('saveProfileBtn').onclick=()=>{state.name=escName($('profileName').value,20)||'Guest';Object.values(state.conversations).forEach(()=>{});state.conversations.forEach(c=>{if(c.members[state.userId])c.members[state.userId].name=state.name;});try{localStorage.setItem(NAME_KEY,state.name);}catch(e){}saveState();updateIdentity();renderMembers();closeModal('settingsModal');showToast('Display name saved');};
+$('renameBtn').onclick=()=>{updateIdentity();loadDeviceIdentityFields();loadSettingsFields();showModal('settingsModal');$('profileName').focus();};
+$('saveProfileBtn').onclick=()=>{state.name=escName($('profileName').value,20)||'Guest';Object.values(state.conversations).forEach(()=>{});state.conversations.forEach(c=>{if(c.members[state.userId])c.members[state.userId].name=state.name;});try{localStorage.setItem(NAME_KEY,state.name);}catch(e){}updateLocalDeviceCodes();saveState();updateIdentity();renderMembers();closeModal('settingsModal');showToast('Display name saved');};
+$('copyDeviceCodeBtn').onclick=()=>copyText(getDeviceProfileCode());$('deviceManagedSelect').onchange=()=>setDeviceManagedStatus($('deviceManagedSelect').value);
 $('backupBtn').onclick=exportBackup;$('settingsExportBtn').onclick=exportBackup;$('settingsImportBtn').onclick=()=>$('backupFile').click();
 $('backupFile').onchange=async()=>{const file=$('backupFile').files[0];if(!file)return;try{const result=await importBackup(file);closeModal('settingsModal');showToast('Backup imported'+(result&&result.restored?' · '+result.restored+' attachment(s) restored':'')+(result&&result.failed?' · '+result.failed+' file(s) could not be restored':''));}catch(e){showToast(e.message||'Import failed');}finally{$('backupFile').value='';}};
 $('clearHistoryBtn').onclick=()=>{if(!confirm('Delete all conversations saved in this browser? This cannot be undone. Export a backup first if you need one.'))return;state.conversations=[];activeId=null;voiceByConversation.forEach(v=>closeVoiceState(v,true));voiceByConversation.clear();videoByConversation.forEach(v=>closeVideoState(v,true));videoByConversation.clear();peersByConversation.forEach(arr=>arr.forEach(p=>{try{p.pc.close();}catch(e){}}));peersByConversation.clear();pendingOffers.forEach(p=>{try{p.pc.close();}catch(e){}});pendingOffers.clear();saveState();renderAll();closeModal('settingsModal');showToast('Local chat history cleared');};
@@ -1667,7 +1744,7 @@ document.querySelectorAll('.modal-backdrop').forEach(m=>m.addEventListener('clic
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){document.querySelectorAll('.modal-backdrop.show').forEach(m=>closeModal(m.id));exitFallbackVideoFullscreen();}});
 
 // Startup and persistence recovery
-loadLocal();updateIdentity();loadTurnFields();applySettings();restoreSidebarPanels();renderAll();state.servers.forEach(server=>startServerJoinListener(server));
+loadLocal();updateLocalDeviceCodes();updateIdentity();loadDeviceIdentityFields();loadTurnFields();applySettings();restoreSidebarPanels();renderAll();state.servers.forEach(server=>startServerJoinListener(server));
 $('installedVersion').textContent=APP_VERSION;
 // Check once on startup, then periodically while online. Users always choose whether to download.
 setTimeout(()=>checkForUpdates(false),1800);
@@ -1678,5 +1755,5 @@ setInterval(()=>{let changed=false;(state.servers||[]).forEach(server=>{if(refre
 hydrateFromDatabase();
 if(!window.RTCPeerConnection){$('welcome').querySelector('p').textContent='This browser does not support WebRTC. Try a recent version of Chrome, Firefox, Safari, or Edge.';}
 // Keep local presence accurate when the app returns to the foreground.
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){state.conversations.forEach(c=>{if(c.members[state.userId]){c.members[state.userId].online=true;c.members[state.userId].name=getName();}});const current=findConversation(activeId);if(current){startSignaling(current);publishSignal(current,{kind:'presence',online:true,peerId:state.userId,name:getName()});}if(activeId)updateConnectionStatus();}});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){state.conversations.forEach(c=>{if(c.members[state.userId]){c.members[state.userId].online=true;c.members[state.userId].name=getName();c.members[state.userId].deviceCode=getDeviceProfileCode();}});const current=findConversation(activeId);if(current){startSignaling(current);publishSignal(current,{kind:'presence',online:true,peerId:state.userId,name:getName()});}if(activeId)updateConnectionStatus();}});
 })();
