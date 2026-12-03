@@ -1,6 +1,6 @@
 {
-  "version": "2.8.1",
+  "version": "2.8.2",
   "file": "index.html",
   "packageUrl": "https://github.com/adagor320/nacreline-messenger/archive/refs/heads/main.zip",
-  "releaseNotes": "Adds moderator Unban controls for permanent and temporary bans. Unban actions sync across connected peers, and owner metadata syncs the authoritative permanent-ban list."
+  "releaseNotes": "Adds stable browser-profile codes with browser-family and selectable personal/managed markers. Codes appear in profile settings and member lists. Existing internal IDs and temporary connection codes remain unchanged to preserve saved conversations and peer routing."
 }
