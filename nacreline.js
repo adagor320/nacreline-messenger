@@ -62,7 +62,7 @@ function makeId(){
   return 'xxxxxxxxxxxx4xxxyxxxxxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return (c==='x'?r:(r&3|8)).toString(16)});
 }
 let memoryDeviceSeed = '';
-let memoryManagedStatus = 'personal';
+let memoryManagedStatus = '';
 function browserCodePrefix(){
   const ua=String(navigator.userAgent||'');
   if(/SamsungBrowser\//i.test(ua))return 'A';
@@ -74,6 +74,7 @@ function browserCodePrefix(){
   return 'B';
 }
 function getDeviceSeed(){
+  if(memoryDeviceSeed)return memoryDeviceSeed;
   try{
     const saved=String(localStorage.getItem(DEVICE_SEED_KEY)||'').toUpperCase();
     if(/^[A-Z2-9]{12}$/.test(saved))return saved;
@@ -90,8 +91,9 @@ function getDeviceSeed(){
   return seed;
 }
 function getDeviceManagedStatus(){
+  if(memoryManagedStatus)return memoryManagedStatus;
   try{return localStorage.getItem(DEVICE_MANAGED_KEY)==='managed'?'managed':'personal';}
-  catch(e){return memoryManagedStatus==='managed'?'managed':'personal';}
+  catch(e){return 'personal';}
 }
 function getDeviceProfileCode(){
   const marker=getDeviceManagedStatus()==='managed'?'M':'P',seed=getDeviceSeed();
@@ -101,7 +103,7 @@ function normalizeDeviceProfileCode(value){
   const code=String(value||'').trim().toUpperCase();
   return /^[A-Z]{2}-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code)?code:'';
 }
-function updateLocalDeviceCodes(){
+function updateLocalDeviceCodes(persist=true){
   const code=getDeviceProfileCode();
   (state.conversations||[]).forEach(c=>{
     const own=c.members&&c.members[state.userId];
@@ -110,7 +112,7 @@ function updateLocalDeviceCodes(){
     getOpenPeers(c.id).forEach(peer=>sendPacket(peer,packet));
   });
   const display=$('deviceCodeValue');if(display)display.textContent=code;
-  if(typeof saveState==='function')saveState();
+  if(persist&&typeof saveState==='function')saveState();
   if(activeId&&typeof renderMembers==='function')renderMembers();
 }
 function loadDeviceIdentityFields(){
@@ -412,9 +414,9 @@ function upsertServerManifest(raw){
   if(!server.transportId||!findConversation(server.transportId))server.transportId=server.channels[0]?.id||incoming.channels[0]?.id||'';
   return server;
 }
-function addServerMember(serverId,id,name,online){
+function addServerMember(serverId,id,name,online,deviceCode){
   const server=findServer(serverId);if(!server)return;
-  (server.channels||[]).forEach(channel=>{const c=findConversation(channel.id);if(c)addMember(c,id,name,online);});
+  (server.channels||[]).forEach(channel=>{const c=findConversation(channel.id);if(c)addMember(c,id,name,online,deviceCode);});
   if(server.ownerId===state.userId&&id!==state.userId&&!server.roles[id]){server.roles[id]='member';server.masterUpdatedAt=Date.now();saveState();broadcast(server.transportId,{kind:'server-sync',server:getServerManifest(server),ownerId:state.userId,routeId:makeId()});}
 }
 function createServerChannel(server,name,kind,announce){
@@ -1436,7 +1438,7 @@ function handlePacket(c,peer,packet){
     const peerServer=c.serverId?findServer(c.serverId):null;
     if(peerServer&&isServerTempBanned(peerServer,id))return;
     const isDirect=packet.direct===true;
-    const isNew=addMember(c,id,packet.name||'Guest',true,packet.deviceCode);if(c.serverId)addServerMember(c.serverId,id,packet.name||'Guest',true);presenceSeenAt.set(c.id+'|'+id,Date.now());
+    const isNew=addMember(c,id,packet.name||'Guest',true,packet.deviceCode);if(c.serverId)addServerMember(c.serverId,id,packet.name||'Guest',true,packet.deviceCode);presenceSeenAt.set(c.id+'|'+id,Date.now());
     if(isDirect){peer.remoteId=id;peer.remoteName=escName(packet.name,32)||'Guest';}
     if(isNew)addSystemMessage(c,(escName(packet.name,32)||'Someone')+' joined the conversation.');else{saveState();if(activeId===c.id)renderMembers();}
     const routeId=String(packet.routeId||makeId());
@@ -1744,7 +1746,7 @@ document.querySelectorAll('.modal-backdrop').forEach(m=>m.addEventListener('clic
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){document.querySelectorAll('.modal-backdrop.show').forEach(m=>closeModal(m.id));exitFallbackVideoFullscreen();}});
 
 // Startup and persistence recovery
-loadLocal();updateLocalDeviceCodes();updateIdentity();loadDeviceIdentityFields();loadTurnFields();applySettings();restoreSidebarPanels();renderAll();state.servers.forEach(server=>startServerJoinListener(server));
+loadLocal();updateLocalDeviceCodes(false);updateIdentity();loadDeviceIdentityFields();loadTurnFields();applySettings();restoreSidebarPanels();renderAll();state.servers.forEach(server=>startServerJoinListener(server));
 $('installedVersion').textContent=APP_VERSION;
 // Check once on startup, then periodically while online. Users always choose whether to download.
 setTimeout(()=>checkForUpdates(false),1800);
